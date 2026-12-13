@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileUp, Loader2, PanelRight, Plus, RefreshCw, Rows3, TableProperties } from "lucide-react";
 import { asApiError, type ResultSet } from "../api";
 import { fetchFullValue } from "../grid/fullValue";
+import { pageTotals } from "../grid/paging";
+import { quoteIdent } from "./sql";
 import type { MenuItem } from "../ContextMenu";
 import {
   addInsert, changeCount, dropInsert, EMPTY_STAGED, isBinaryType, looksClipped, previewSql, stageInsertValue, stageUpdate, toEdits, toggleDelete,
@@ -74,6 +76,8 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
   const [staged, setStaged] = useState<Staged>(EMPTY_STAGED);
   /** Whole values read back for clipped cells, by `${row}:${col}` of the loaded page. */
   const [full, setFull] = useState<Record<string, Cell>>({});
+  /** An exact count asked for from the footer, replacing the estimate until the next load. */
+  const [exact, setExact] = useState<{ n?: number; busy?: boolean; error?: string }>();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const [showRow, setShowRow] = useInspectorPref();
@@ -93,6 +97,7 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
       setData(r);
       setColumns(r.columns);
       setFull({});
+      setExact(undefined);
       setSelected(undefined);
       // Staged changes point at row positions of the old page.
       setStaged(EMPTY_STAGED);
@@ -251,9 +256,18 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const total = data?.total;
-  const pageEnd = offset + (data?.rows.length ?? 0);
-  const hasNext = total != null ? pageEnd < total : (data?.rows.length ?? 0) === limit;
+  const totals = pageTotals(offset, data?.rows.length ?? 0, limit, exact?.n ?? data?.total, exact?.n == null && !!data?.estimated);
+  const { pageEnd, total, hasNext } = totals;
+  const countExactly = async () => {
+    setExact({ busy: true });
+    try {
+      const q = (n: string) => quoteIdent(client.engine, n);
+      const r = await client.call<ResultSet>({ op: "query", text: `SELECT count(*) FROM ${q(schema)}.${q(table)}` });
+      setExact({ n: Number(r.rows[0]?.[0]) });
+    } catch (e) {
+      setExact({ error: asApiError(e).message });
+    }
+  };
 
   const viewToggle = (
     <div className="seg icon-seg" role="group" aria-label="Table view">
@@ -412,7 +426,17 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
             {data && !error && (
               <span>
                 {data.rows.length ? `${(offset + 1).toLocaleString()}–${pageEnd.toLocaleString()}` : "0"}
-                {total != null && ` of ${data.estimated ? "~" : ""}${total.toLocaleString()}`}
+                {total != null && !totals.approx && ` of ${total.toLocaleString()}`}
+                {total != null && totals.approx && (
+                  <>
+                    {" of "}
+                    <button className="count-btn" onClick={countExactly} disabled={exact?.busy} title="Planner estimate. Click to count the rows exactly.">
+                      ~{total.toLocaleString()}
+                      {exact?.busy ? <Loader2 size={11} className="spin" /> : " · count"}
+                    </button>
+                  </>
+                )}
+                {exact?.error && <span className="rx-err"> {exact.error}</span>}
                 {" · "}
                 {data.elapsedMs} ms
               </span>

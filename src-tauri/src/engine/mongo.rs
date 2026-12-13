@@ -282,12 +282,22 @@ pub async fn find(
         .map(|d| Bson::Document(d).into_relaxed_extjson())
         .collect();
     let elapsed = started.elapsed().as_millis() as u64;
-    let total = coll
-        .count_documents(filter)
-        .max_time(std::time::Duration::from_secs(5))
-        .await
-        .ok();
-    Ok(json!({ "documents": docs, "total": total, "elapsedMs": elapsed }))
+    // No filter: the collection's metadata count, instead of scanning every document.
+    let estimated = filter.is_empty();
+    let total = if estimated {
+        coll.estimated_document_count()
+            .max_time(std::time::Duration::from_secs(5))
+            .await
+            .ok()
+            .map(|n| n as i64)
+    } else {
+        coll.count_documents(filter)
+            .max_time(std::time::Duration::from_secs(5))
+            .await
+            .ok()
+            .map(|n| n as i64)
+    };
+    Ok(json!({ "documents": docs, "total": total, "estimated": estimated, "elapsedMs": elapsed }))
 }
 
 /// Export every document matching `filter` (in `sort` order) as relaxed extended JSON.

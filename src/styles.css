@@ -613,10 +613,10 @@ select { appearance: none; padding-right: 28px; background-image: linear-gradien
 .tabbar.clip-left { mask-image: linear-gradient(to right, transparent, #000 28px); }
 .tabbar.clip-left.clip-right { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .tab-tools { display: flex; align-items: stretch; flex-shrink: 0; padding-right: 4px; }
-.tab { position: relative; display: flex; align-items: center; gap: 7px; min-width: 110px; max-width: 260px; padding: 0 6px 0 12px; font-size: var(--fs-md); color: var(--text-2); border-radius: 0; }
+.tab { position: relative; display: flex; align-items: center; gap: 7px; min-width: 140px; max-width: 260px; padding: 0 6px 0 12px; font-size: var(--fs-md); color: var(--text-2); border-radius: 0; }
 .tab:hover { color: var(--text); background: var(--bg-hover); }
 .tab.active { color: var(--text); background: var(--bg); box-shadow: inset 0 -2px 0 var(--accent), 1px 0 0 var(--line), -1px 0 0 var(--line); }
-.tab-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.tab-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 /* Only abnormal states are worth a dot; a healthy tab shows none. */
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex-shrink: 0; }
 .tab-dot.ok { display: none; }
@@ -671,7 +671,8 @@ select { appearance: none; padding-right: 28px; background-image: linear-gradien
 .swatch:hover { transform: scale(1.12); }
 .swatch.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text-2); }
 .swatch:focus-visible, .tab-menu-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tab-db { font-size: 10.5px; color: var(--muted); max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The database name gives way before the table name does. */
+.tab-db { flex: 0 4 auto; min-width: 0; font-size: 10.5px; color: var(--muted); max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .doc { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .doc-toolbar { display: flex; align-items: center; gap: 12px; height: 42px; flex-shrink: 0; padding: 0 12px; border-bottom: 1px solid var(--line); }
@@ -875,6 +876,9 @@ mark.jt-hit.current { background: var(--accent); color: var(--bg); }
 .sqled.compact .sqled-hl, .sqled.compact .sqled-input { padding: 6px 10px; font-size: var(--fs-sm); }
 .link-btn { all: unset; color: var(--accent); text-transform: uppercase; }
 .link-btn:hover { text-decoration: underline; }
+.count-btn { all: unset; display: inline-flex; align-items: center; gap: 3px; cursor: pointer; border-bottom: 1px dotted currentColor; }
+.count-btn:hover { color: var(--accent); }
+.count-btn:disabled { cursor: default; opacity: 0.7; }
 .btn.on { color: var(--accent); background: var(--accent-soft); }
 
 /* Structure */

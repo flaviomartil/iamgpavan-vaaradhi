@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { pageTotals } from "../grid/paging";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, FilePlus2, FileUp, Gauge, Loader2, Network, Play, Search, SlidersHorizontal, X } from "lucide-react";
 import { asApiError, type TreeNode } from "../api";
@@ -401,8 +402,7 @@ export function Documents({
 
   const columns = (schema?.fields ?? []).map((f) => ({ name: f.path, type: f.types[0] }));
   const shown = result?.documents.length ?? 0;
-  const total = result?.total;
-  const hasNext = total != null ? skip + shown < total : shown === limit;
+  const { total, approx, hasNext } = pageTotals(skip, shown, limit, result?.total, !!result?.estimated);
   const filtered = !!filter.trim() && filter.trim() !== "{}";
 
   return (
@@ -530,7 +530,7 @@ export function Documents({
         {result && !error && (
           <span>
             {shown ? `${(skip + 1).toLocaleString()}–${(skip + shown).toLocaleString()}` : "0"}
-            {total != null && ` of ${total.toLocaleString()}`}
+            {total != null && ` of ${approx ? "~" : ""}${total.toLocaleString()}`}
             {filtered && " matching"} · {result.elapsedMs} ms
           </span>
         )}

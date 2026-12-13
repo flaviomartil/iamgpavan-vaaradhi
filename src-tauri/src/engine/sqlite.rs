@@ -544,6 +544,29 @@ impl Dialect for SqliteDialect {
     }
 }
 
+/// How long a table page may spend counting its rows.
+pub(crate) const COUNT_LIMIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Run `f` on `db`, interrupting it if it is still running after `limit`. An
+/// interrupt that lands after `f` returned finds no statement running and does nothing.
+pub(crate) fn within<T>(
+    db: &Connection,
+    limit: std::time::Duration,
+    f: impl FnOnce() -> rusqlite::Result<T>,
+) -> rusqlite::Result<T> {
+    let handle = db.get_interrupt_handle();
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    let watcher = std::thread::spawn(move || {
+        if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(limit) {
+            handle.interrupt();
+        }
+    });
+    let out = f();
+    let _ = done.send(());
+    let _ = watcher.join();
+    out
+}
+
 pub async fn table_rows(c: &Conn, q: RowsQuery) -> AppResult<Json> {
     c.run(move |db| {
         let started = Instant::now();
@@ -569,9 +592,12 @@ pub async fn table_rows(c: &Conn, q: RowsQuery) -> AppResult<Json> {
             .collect::<Result<_, _>>()
             .map_err(err)?;
         let elapsed = started.elapsed().as_millis() as u64;
-        let total: Option<i64> = db
-            .query_row(&format!("SELECT count(*) FROM {table}{where_sql}"), params_from_iter(values.iter()), |r| r.get(0))
-            .ok();
+        // SQLite has no row-count metadata: count, but give up after COUNT_LIMIT
+        // (as Postgres and MySQL do) so a big table doesn't stall every page.
+        let total: Option<i64> = within(db, COUNT_LIMIT, || {
+            db.query_row(&format!("SELECT count(*) FROM {table}{where_sql}"), params_from_iter(values.iter()), |r| r.get(0))
+        })
+        .ok();
         Ok(json!({ "columns": cols, "rows": rows, "total": total, "estimated": false, "elapsedMs": elapsed }))
     })
     .await
@@ -724,5 +750,46 @@ impl Driver for SqliteDriver {
             | SqlOp::SetSearchPath { .. }
             | SqlOp::KillOperation { .. } => Err(unsupported()),
         }
+    }
+}
+
+#[cfg(test)]
+mod count_limit_tests {
+    use super::within;
+    use rusqlite::Connection;
+    use std::time::{Duration, Instant};
+
+    /// A query that runs for far longer than any limit used here.
+    const SLOW: &str = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n WHERE i < 0 OR i > 0 LIMIT 1";
+
+    #[test]
+    fn a_slow_statement_is_interrupted_at_the_limit() {
+        let db = Connection::open_in_memory().unwrap();
+        let started = Instant::now();
+        let r: rusqlite::Result<i64> = within(&db, Duration::from_millis(200), || {
+            db.query_row(SLOW, [], |r| r.get(0))
+        });
+        assert!(r.is_err(), "interrupted");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        // The connection is still usable afterwards.
+        let one: i64 = db.query_row("SELECT 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(one, 1);
+    }
+
+    #[test]
+    fn a_quick_statement_returns_normally_and_later_ones_are_not_interrupted() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES (1), (2), (3);")
+            .unwrap();
+        let n: i64 = within(&db, Duration::from_millis(50), || {
+            db.query_row("SELECT count(*) FROM t", [], |r| r.get(0))
+        })
+        .unwrap();
+        assert_eq!(n, 3);
+        std::thread::sleep(Duration::from_millis(100)); // past the limit
+        let again: i64 = db
+            .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(again, 3);
     }
 }

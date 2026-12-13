@@ -190,4 +190,17 @@ describe("row panel", () => {
     await waitFor(() => expect(v.getByText("1/1000+")).toBeTruthy());
     expect(v.getByRole("dialog").querySelectorAll("mark.jt-hit")).toHaveLength(1000);
   });
+
+  it("keeps the sheet open when the caller rebuilds an identical columns array (query results)", () => {
+    const fresh = () => columns.map((c) => ({ ...c }));
+    const onNext = vi.fn();
+    const v = render(<Inspector columns={fresh()} row={row} onClose={() => {}} onNext={onNext} />);
+    fireEvent.click(v.getByLabelText("Expand detail"));
+    expect(v.getByRole("dialog", { name: "detail" })).toBeTruthy();
+    v.rerender(<Inspector columns={fresh()} row={["71", '{"v": 9}', "x"]} onClose={() => {}} onNext={onNext} />);
+    expect(v.getByRole("dialog", { name: "detail" })).toBeTruthy();
+    // Different columns (a new result) do close it.
+    v.rerender(<Inspector columns={[{ name: "other", type: "text" }]} row={["a"]} onClose={() => {}} />);
+    expect(v.queryByRole("dialog")).toBeNull();
+  });
 });
