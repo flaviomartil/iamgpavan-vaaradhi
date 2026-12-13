@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { SpacerRow, useRowWindow } from "./useRowWindow";
 import { Clock, Eye, HardDrive, Loader2, Radio, Rows3, Trash2 } from "lucide-react";
 import { asApiError } from "../api";
 import { useConfirm } from "../useConfirm";
@@ -204,6 +205,48 @@ export function ValueView({
 
 type StreamEntryRow = [string, string[]];
 
+/** Hash / sorted set (two columns) or list / set (index and value), windowed when long. */
+export function CollectionTable({ type, value }: { type: string; value: unknown }) {
+  const pairs = type === "hash" || type === "zset";
+  const rows = ((value as unknown[]) ?? []) as (string | [string, string])[];
+  const win = useRowWindow(rows.length);
+  const shown = win.indices ?? rows.map((_, i) => i);
+  return (
+    <div className="kv-card">
+      <table className="grid kv">
+        <thead>
+          <tr>
+            <th className={pairs ? undefined : "rownum"}>{pairs ? (type === "hash" ? "Field" : "Member") : type === "list" ? "Index" : "#"}</th>
+            <th>{pairs ? (type === "hash" ? "Value" : "Score") : "Value"}</th>
+          </tr>
+        </thead>
+        <tbody ref={win.bodyRef}>
+          {win.padTop > 0 && <SpacerRow height={win.padTop} cols={2} />}
+          {shown.map((i) => {
+            const r = rows[i];
+            return (
+              <tr key={i} data-index={i} ref={win.measure}>
+                {pairs ? (
+                  <>
+                    <td>{(r as [string, string])[0]}</td>
+                    <td>{(r as [string, string])[1]}</td>
+                  </>
+                ) : (
+                  <>
+                    <td className="rownum">{i}</td>
+                    <td>{r as string}</td>
+                  </>
+                )}
+              </tr>
+            );
+          })}
+          {win.padBottom > 0 && <SpacerRow height={win.padBottom} cols={2} />}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** Newest entry id shown (stream ids start with the ms timestamp they were added at). */
 function newestId(value: unknown): string | undefined {
   return (value as { entries?: StreamEntryRow[] } | undefined)?.entries?.[0]?.[0];
@@ -252,48 +295,7 @@ function Value({ type, value, fresh, onDeleteEntry }: { type: string; value: unk
     }
     return <pre className="code-block card">{pretty}</pre>;
   }
-  if (type === "hash" || type === "zset") {
-    const pairs = (value as [string, string][]) ?? [];
-    return (
-      <div className="kv-card"><table className="grid kv">
-        <thead>
-          <tr>
-            <th>{type === "hash" ? "Field" : "Member"}</th>
-            <th>{type === "hash" ? "Value" : "Score"}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {pairs.map(([k, val], i) => (
-            <tr key={i}>
-              <td>{k}</td>
-              <td>{val}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table></div>
-    );
-  }
-  if (type === "list" || type === "set") {
-    const items = (value as string[]) ?? [];
-    return (
-      <div className="kv-card"><table className="grid kv">
-        <thead>
-          <tr>
-            <th className="rownum">{type === "list" ? "Index" : "#"}</th>
-            <th>Value</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item, i) => (
-            <tr key={i}>
-              <td className="rownum">{i}</td>
-              <td>{item}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table></div>
-    );
-  }
+  if (type === "hash" || type === "zset" || type === "list" || type === "set") return <CollectionTable type={type} value={value} />;
   if (type === "stream") {
     const v = (value as { entries: [string, string[]][]; groups: Record<string, unknown>[] }) ?? { entries: [], groups: [] };
     return (

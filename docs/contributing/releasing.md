@@ -66,14 +66,11 @@ npm run tauri build -- --target universal-apple-darwin  # needs both rust target
 
 Output: `src-tauri/target/release/bundle/{macos,dmg}/`. Local builds are not notarised.
 
-## Auto-update (not enabled yet)
+## Updates
 
-Tauri's updater downloads `latest.json` and the update anonymously, so it cannot read
-releases from a **private** repository. Enable it once the repo is public (or releases are
-hosted elsewhere):
-
-1. `npx tauri signer generate -w ~/.tauri/vaaradhi.key` — keep the private key out of git;
-   store it and its password as `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets.
-2. Add `tauri-plugin-updater`, put the **public** key and the release endpoint in
-   `tauri.conf.json` (`plugins.updater`), and set `createUpdaterArtifacts: true` in `bundle`.
-3. Updates are then verified against that key before installation.
+The app updates by downloading the installer from the release in
+[iamgpavan/vaaradhi-releases](https://github.com/iamgpavan/vaaradhi-releases) and checking it against
+that release's `SHA256SUMS` ([decision 0007](../decisions/0007-update-download)). That needs no
+extra release step, but it does rely on the asset names: `Vaaradhi_<version>_universal.dmg`,
+`Vaaradhi_<version>_x64-setup.exe` and `Vaaradhi_<version>_amd64.AppImage`, all listed in
+`SHA256SUMS`. Renaming them breaks in-app updates for existing installs.

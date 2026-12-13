@@ -50,7 +50,12 @@ export interface ResultSet {
   elapsedMs: number;
 }
 
-export type ExportFormat = "csv" | "json";
+export type ExportFormat = "csv" | "json" | "sql" | "markdown";
+/** The table a SQL export's INSERT statements name, quoted by the backend for `engine`. */
+export interface InsertTarget {
+  engine: string;
+  table: string[];
+}
 
 /** Read-only export requests: every row, no 1000-row cap. */
 export type ExportOp =
@@ -60,7 +65,18 @@ export type ExportOp =
 
 export interface UpdateCheck {
   current: string;
-  available: { version: string; url: string; upgradeCommand: string } | null;
+  available: { version: string; url: string; upgradeCommand: string; /** Not a package-manager install: can download the installer. */ canDownload: boolean } | null;
+}
+
+export interface DownloadProgress {
+  bytes: number;
+  total: number;
+}
+
+export interface Downloaded {
+  path: string;
+  /** The installer (or, on Linux, its folder) was opened. */
+  opened: boolean;
 }
 
 export interface ExportProgress {
@@ -171,8 +187,8 @@ export const api = {
   /** Save bytes to ~/Downloads (svg, png, csv, json, md); returns the saved path. */
   exportFile: (name: string, bytes: Uint8Array) => invoke<string>("export_file", bytes, { headers: { "x-file-name": name } }),
   /** Stream a whole result into a new file in Downloads; Touch ID first for production. */
-  exportRows: (sessionId: string, op: ExportOp, format: ExportFormat, name: string, onProgress: Channel<ExportProgress>) =>
-    invoke<Exported>("export_rows", { sessionId, op, format, name, onProgress }),
+  exportRows: (sessionId: string, op: ExportOp, format: ExportFormat, name: string, onProgress: Channel<ExportProgress>, insert?: InsertTarget) =>
+    invoke<Exported>("export_rows", { sessionId, op, format, name, insert: insert ?? null, onProgress }),
   /** Hand an import file's bytes to the backend; returns an id for `importRows`. */
   importStage: (bytes: Uint8Array) => invoke<string>("import_stage", bytes),
   /** Write a staged file into a table or collection (writable sessions only). */
@@ -182,6 +198,8 @@ export const api = {
   /** Newest release, from GitHub. Call only when the user turned checks on or asked. */
   checkUpdate: () => invoke<UpdateCheck>("check_update"),
   openRelease: (url: string) => invoke<void>("open_release", { url }),
+  /** Download, verify (SHA256SUMS) and open the installer for a newer `version`. */
+  downloadUpdate: (version: string, onProgress: Channel<DownloadProgress>) => invoke<Downloaded>("download_update", { version, onProgress }),
   /** Whether this system can show the owner check production connections need. */
   platformInfo: () => invoke<{ os: string; authAvailable: boolean }>("platform_info"),
   listProfiles: () => invoke<Profile[]>("list_profiles"),

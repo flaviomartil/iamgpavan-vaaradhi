@@ -1,7 +1,15 @@
 import { WriteLock, GridSkeleton } from "../ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileUp, Loader2, PanelRight, Plus, RefreshCw, Rows3, TableProperties } from "lucide-react";
-import { asApiError } from "../api";
+import { asApiError, type ResultSet } from "../api";
+import { fetchFullValue } from "../grid/fullValue";
+import { pageTotals } from "../grid/paging";
+import { quoteIdent } from "./sql";
+import { edgesFor } from "./fkCache";
+import type { GraphEdge } from "./diagram/graph";
+import { ENGINES } from "../types";
+import { toApplied, type FilterRow } from "./filters";
+import { uid } from "../id";
 import type { MenuItem } from "../ContextMenu";
 import {
   addInsert, changeCount, dropInsert, EMPTY_STAGED, isBinaryType, looksClipped, previewSql, stageInsertValue, stageUpdate, toEdits, toggleDelete,
@@ -11,6 +19,8 @@ import { useConfirm } from "../useConfirm";
 import { Kbd } from "../ui";
 import { DataGrid, type ColumnWidths, type GridColumn, type SortKey } from "../grid/DataGrid";
 import { useDraft } from "../useDraft";
+import { ColumnPicker } from "../grid/ColumnPicker";
+import { arrange, DEFAULT_LAYOUT, isDefault, toggle, type ColumnLayout } from "../grid/columnLayout";
 import { Inspector, useInspectorPref } from "../grid/Inspector";
 import type { SessionClient } from "../session";
 import { FilterBar, type AppliedFilters } from "./FilterBar";
@@ -50,13 +60,24 @@ interface Props {
   active?: boolean;
   /** Has unsaved changes (the parent asks before closing the tab). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Open a table (foreign key navigation), optionally filtered. */
+  onOpenTable?: (schema: string, table: string, view?: TableState) => void;
 }
 
-export function TableDoc({ client, schema, table, state, onStateChange, active, onDirtyChange }: Props) {
+/** A table view filtered to rows whose `columns` equal `values`. */
+export function eqView(columns: string[], values: string[]): TableState {
+  const rows: FilterRow[] = columns.map((column, i) => ({ id: uid("f"), column, op: "eq", value: values[i], value2: "" }));
+  return { mode: "data", filter: { rows, any: false, raw: "", showRaw: false, applied: toApplied(rows, false, "") }, sort: [], limit: 200 };
+}
+
+const shortValue = (v: string) => (v.length > 24 ? `${v.slice(0, 23)}…` : v);
+
+export function TableDoc({ client, schema, table, state, onStateChange, active, onDirtyChange, onOpenTable }: Props) {
   const { confirm, dialog } = useConfirm();
   const [mode, setMode] = useState<"data" | "structure">(state?.mode ?? "data");
   // Column widths survive tab switches and remounts (memory only, like drafts).
   const [widths, setWidths] = useDraft<ColumnWidths>(client, `grid:${schema}.${table}`, {});
+  const [layout, setLayout] = useDraft<ColumnLayout>(client, `cols:${schema}.${table}`, DEFAULT_LAYOUT);
   const [data, setData] = useState<Rows>();
   const [columns, setColumns] = useState<GridColumn[]>(state?.columns ?? []);
   const [error, setError] = useState<string>();
@@ -71,6 +92,10 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
   /** Primary-key columns; undefined until known. */
   const [pk, setPk] = useState<string[]>();
   const [staged, setStaged] = useState<Staged>(EMPTY_STAGED);
+  /** Whole values read back for clipped cells, by `${row}:${col}` of the loaded page. */
+  const [full, setFull] = useState<Record<string, Cell>>({});
+  /** An exact count asked for from the footer, replacing the estimate until the next load. */
+  const [exact, setExact] = useState<{ n?: number; busy?: boolean; error?: string }>();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const [showRow, setShowRow] = useInspectorPref();
@@ -89,6 +114,8 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
       const r = await client.call<Rows>({ op: "tableRows", schema, table, ...filters, sort, limit, offset });
       setData(r);
       setColumns(r.columns);
+      setFull({});
+      setExact(undefined);
       setSelected(undefined);
       // Staged changes point at row positions of the old page.
       setStaged(EMPTY_STAGED);
@@ -122,6 +149,20 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
     };
   }, [client, schema, table]);
 
+  // Declared foreign keys from and to this table (engines that draw a diagram).
+  const [edges, setEdges] = useState<GraphEdge[]>([]);
+  useEffect(() => {
+    if (!onOpenTable || !ENGINES[client.engine]?.diagram) return;
+    let live = true;
+    edgesFor(client, schema).then((e) => live && setEdges(e));
+    return () => {
+      live = false;
+    };
+  }, [client, schema, onOpenTable]);
+  const outgoing = useMemo(() => edges.filter((e) => e.fromSchema === schema && e.fromTable === table), [edges, schema, table]);
+  const incoming = useMemo(() => edges.filter((e) => e.toSchema === schema && e.toTable === table), [edges, schema, table]);
+  const fkColumns = useMemo(() => new Set(outgoing.flatMap((e) => e.fromColumns)), [outgoing]);
+
   const count = changeCount(staged);
   const dirtyRef = useRef(onDirtyChange);
   dirtyRef.current = onDirtyChange;
@@ -144,25 +185,43 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
   const viewRows = useMemo<Cell[][]>(() => {
     if (!data) return [];
     const inserted = staged.inserts.map((ins) => names.map((n) => (n in ins ? ins[n] : null)));
-    const loaded = data.rows.map((r, i) => {
+    const loaded = data.rows.map((r0, i) => {
+      const r = r0.some((_, j) => `${i}:${j}` in full) ? r0.map((v, j) => (`${i}:${j}` in full ? full[`${i}:${j}`] : v)) : r0;
       const u = staged.updates[i];
       return u ? r.map((v, j) => (names[j] in u ? u[names[j]] : v)) : r;
     });
     return [...inserted, ...loaded];
-  }, [data, staged, names]);
+  }, [data, staged, names, full]);
+  // Hidden / reordered columns: the grid shows `shown`; callbacks map back to table columns.
+  const shown = useMemo(() => arrange(names, layout), [names, layout]);
+  const identity = isDefault(names, shown);
+  const gridColumns = useMemo(() => (!data ? [] : identity ? data.columns : shown.map((i) => data.columns[i])), [data, shown, identity]);
+  const gridRows = useMemo(() => (identity ? viewRows : viewRows.map((r) => shown.map((i) => r[i]))), [viewRows, shown, identity]);
+  const real = (c: number) => shown[c];
   /** Grid row → staged insert index, or loaded row index. */
   const at = (r: number) => (r < nIns ? { ins: r } : { row: r - nIns });
   const pkClipped = (row: number) => pk!.some((k) => looksClipped(data!.rows[row][names.indexOf(k)]));
+  /** A loaded cell as read, with its whole value once fetched. */
+  const loadedCell = (row: number, c: number): Cell => (`${row}:${c}` in full ? full[`${row}:${c}`] : data!.rows[row][c]);
+  /** Read the whole of a clipped cell of the selected row, by primary key. */
+  const loadFull = async (r: number, c: number) => {
+    const row = at(r).row!;
+    const key = Object.fromEntries(pk!.map((k) => [k, data!.rows[row][names.indexOf(k)]]));
+    const run = (text: string, params: { name: string; value: string | null }[]) => client.call<ResultSet>({ op: "query", text, params });
+    const v = await fetchFullValue(run, client.engine, schema, table, names[c], key);
+    setFull((f) => ({ ...f, [`${row}:${c}`]: v }));
+  };
+  const canLoadFull = (r: number) => !!data && !!pk?.length && at(r).row != null && !pkClipped(at(r).row!);
 
   const canEdit = (r: number, c: number) => {
     if (!editable || isBinaryType(data!.columns[c].type)) return false;
     const p = at(r);
     if (p.ins != null) return true;
-    return !staged.deletes.includes(p.row!) && !looksClipped(data!.rows[p.row!][c]) && !pkClipped(p.row!);
+    return !staged.deletes.includes(p.row!) && !looksClipped(loadedCell(p.row!, c)) && !pkClipped(p.row!);
   };
   const onEdit = (r: number, c: number, value: Cell) => {
     const p = at(r);
-    setStaged((s) => (p.ins != null ? stageInsertValue(s, p.ins, names[c], value) : stageUpdate(s, p.row!, names[c], value, data!.rows[p.row!][c])));
+    setStaged((s) => (p.ins != null ? stageInsertValue(s, p.ins, names[c], value) : stageUpdate(s, p.row!, names[c], value, loadedCell(p.row!, c))));
   };
   const deleteRow = (r: number) => {
     if (!editable) return;
@@ -170,7 +229,27 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
     if (p.ins != null) setStaged((s) => dropInsert(s, p.ins!));
     else if (!pkClipped(p.row!)) setStaged((s) => toggleDelete(s, p.row!));
   };
-  const cellMenu = (r: number, c: number): MenuItem[] => {
+  /** "Open the referenced row" / "rows referencing this one", from the row as saved. */
+  const fkMenu = (r: number, c: number): MenuItem[] => {
+    const p = at(r);
+    if (!onOpenTable || p.row == null || !data) return [];
+    const saved = (col: string) => {
+      const j = names.indexOf(col);
+      return j < 0 ? null : loadedCell(p.row!, j);
+    };
+    const go = (cols: string[], keyCols: string[], toSchema: string, toTable: string, label: string): MenuItem => {
+      const vals = cols.map(saved);
+      const usable = vals.every((v) => v != null && !looksClipped(v));
+      const cond = keyCols.map((k, i) => `${k} = ${vals[i] == null ? "NULL" : shortValue(vals[i]!)}`).join(" and ");
+      return { label: `${label} ${toTable} where ${cond}`, disabled: !usable, onSelect: () => onOpenTable(toSchema, toTable, eqView(keyCols, vals as string[])) };
+    };
+    const items = outgoing.filter((e) => e.fromColumns.includes(names[c])).map((e) => go(e.fromColumns, e.toColumns, e.toSchema, e.toTable, "Open"));
+    for (const e of incoming.slice(0, 12)) items.push(go(e.toColumns, e.fromColumns, e.fromSchema, e.fromTable, "Rows in"));
+    return items;
+  };
+
+  const cellMenu = (r: number, c: number): MenuItem[] => [...editMenu(r, c), ...fkMenu(r, c)];
+  const editMenu = (r: number, c: number): MenuItem[] => {
     if (!editable) return [];
     const p = at(r);
     const items: MenuItem[] = [];
@@ -235,9 +314,18 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const total = data?.total;
-  const pageEnd = offset + (data?.rows.length ?? 0);
-  const hasNext = total != null ? pageEnd < total : (data?.rows.length ?? 0) === limit;
+  const totals = pageTotals(offset, data?.rows.length ?? 0, limit, exact?.n ?? data?.total, exact?.n == null && !!data?.estimated);
+  const { pageEnd, total, hasNext } = totals;
+  const countExactly = async () => {
+    setExact({ busy: true });
+    try {
+      const q = (n: string) => quoteIdent(client.engine, n);
+      const r = await client.call<ResultSet>({ op: "query", text: `SELECT count(*) FROM ${q(schema)}.${q(table)}` });
+      setExact({ n: Number(r.rows[0]?.[0]) });
+    } catch (e) {
+      setExact({ error: asApiError(e).message });
+    }
+  };
 
   const viewToggle = (
     <div className="seg icon-seg" role="group" aria-label="Table view">
@@ -288,11 +376,12 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                     <FileUp size={14} />
                   </button>
                 )}
+                {data && <ColumnPicker names={names} layout={layout} onChange={setLayout} />}
                 <ExportAllButton
                   x={exporter}
                   formats={exportFormats(client)}
                   label="Export table"
-                  onExport={(f) => exporter.start({ op: "exportTable", schema, table, ...filters, sort }, f, `${table}${isActive(filters) ? "-filtered" : ""}`)}
+                  onExport={(f) => exporter.start({ op: "exportTable", schema, table, ...filters, sort }, f, `${table}${isActive(filters) ? "-filtered" : ""}`, [schema, table])}
                 />
                 <button className="icon-btn" onClick={() => guard(load)} title={keys("Refresh (⌘R)")} aria-label="Refresh" disabled={loading}>
                   {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
@@ -318,8 +407,8 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                 )
               ) : data ? (
                 <DataGrid
-                  columns={data.columns}
-                  rows={viewRows}
+                  columns={gridColumns}
+                  rows={gridRows}
                   offset={offset}
                   sort={sort}
                   onSort={(s) =>
@@ -331,16 +420,27 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                   selected={selected}
                   onSelect={setSelected}
                   exportName={`${schema}.${table}`}
+                  insertTarget={{
+                    engine: client.engine,
+                    table: [schema, table],
+                    skip: (r, gc) => {
+                      const p = at(r);
+                      return p.ins != null && !(names[real(gc)] in staged.inserts[p.ins]);
+                    },
+                  }}
                   widths={widths}
                   onWidths={setWidths}
-                  canEdit={editable ? canEdit : undefined}
-                  onEdit={onEdit}
+                  canEdit={editable ? (r, c) => canEdit(r, real(c)) : undefined}
+                  onEdit={(r, c, v) => onEdit(r, real(c), v)}
                   onDeleteRow={editable ? deleteRow : undefined}
-                  cellMenu={cellMenu}
-                  cellClass={(r, c) => {
+                  cellMenu={(r, c) => cellMenu(r, real(c))}
+                  headerItems={(c) => [{ label: "Hide column", disabled: shown.length === 1, onSelect: () => setLayout((l) => toggle(l, names[real(c)], false)) }]}
+                  cellClass={(r, gc) => {
+                    const c = real(gc);
                     const p = at(r);
                     if (p.ins != null) return names[c] in staged.inserts[p.ins] ? undefined : "default";
-                    return staged.updates[p.row!]?.[names[c]] !== undefined ? "edited" : undefined;
+                    if (staged.updates[p.row!]?.[names[c]] !== undefined) return "edited";
+                    return fkColumns.has(names[c]) ? "fk" : undefined;
                   }}
                   rowClass={(r) => {
                     const p = at(r);
@@ -362,6 +462,10 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                 onClose={() => setShowRow(false)}
                 canEdit={editable && selected != null ? (c) => canEdit(selected, c) : undefined}
                 onEdit={(c, v) => selected != null && onEdit(selected, c, v)}
+                engine={client.engine}
+                onLoadFull={selected != null && canLoadFull(selected) ? (c) => loadFull(selected, c) : undefined}
+                onPrev={selected != null && selected > 0 ? () => setSelected(selected - 1) : undefined}
+                onNext={selected != null && selected < viewRows.length - 1 ? () => setSelected(selected + 1) : undefined}
               />
             )}
           </div>
@@ -392,7 +496,17 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
             {data && !error && (
               <span>
                 {data.rows.length ? `${(offset + 1).toLocaleString()}–${pageEnd.toLocaleString()}` : "0"}
-                {total != null && ` of ${data.estimated ? "~" : ""}${total.toLocaleString()}`}
+                {total != null && !totals.approx && ` of ${total.toLocaleString()}`}
+                {total != null && totals.approx && (
+                  <>
+                    {" of "}
+                    <button className="count-btn" onClick={countExactly} disabled={exact?.busy} title="Planner estimate. Click to count the rows exactly.">
+                      ~{total.toLocaleString()}
+                      {exact?.busy ? <Loader2 size={11} className="spin" /> : " · count"}
+                    </button>
+                  </>
+                )}
+                {exact?.error && <span className="rx-err"> {exact.error}</span>}
                 {" · "}
                 {data.elapsedMs} ms
               </span>

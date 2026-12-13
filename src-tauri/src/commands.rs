@@ -17,7 +17,7 @@ use crate::error::{AppError, AppResult};
 use crate::history::{self, Entry, NewEntry, Saved};
 use crate::probe::{self, ProbeResult};
 use crate::profiles::{Engine, Environment, Profile, ProfileStore};
-use crate::row_writer::{self, Format, Progress, RowWriter, Sink};
+use crate::row_writer::{self, Format, InsertTarget, Progress, RowWriter, Sink};
 use crate::secrets::{self, SecretKind, SecretsInput};
 use crate::session::{self, Op, Request, SessionTx};
 use crate::tunnel::{self, SshSecrets, Tunnel};
@@ -716,10 +716,15 @@ pub async fn export_rows(
     op: Op,
     format: Format,
     name: String,
+    insert: Option<InsertTarget>,
     on_progress: tauri::ipc::Channel<Progress>,
 ) -> AppResult<Exported> {
     if !op.is_export() {
         return Err(AppError::Invalid("not an export"));
+    }
+    // Checked before the file exists, so a refused export leaves nothing behind.
+    if format == Format::Sql && insert.as_ref().is_none_or(|t| t.table.is_empty()) {
+        return Err(AppError::Invalid("a SQL export needs a table name"));
     }
     let prod = lock(&state.sessions)?
         .get(&session_id)
@@ -737,6 +742,7 @@ pub async fn export_rows(
         &format!("{stem}.{}", format.extension()),
     )?;
     let sink = RowWriter::new(Box::new(file), format)
+        .insert_into(insert)?
         .on_progress(move |p| {
             let _ = on_progress.send(p);
         })
@@ -971,6 +977,20 @@ pub fn app_version() -> &'static str {
 #[tauri::command]
 pub async fn check_update() -> AppResult<crate::update::Check> {
     crate::update::check().await
+}
+
+/// Download, verify (against the release's SHA256SUMS) and open the installer
+/// for `version`, a newer release. Only on the user's click; progress about
+/// every 200 ms.
+#[tauri::command]
+pub async fn download_update(
+    version: String,
+    on_progress: tauri::ipc::Channel<crate::update_download::DownloadProgress>,
+) -> AppResult<crate::update_download::Downloaded> {
+    crate::update_download::download(&version, move |p| {
+        let _ = on_progress.send(p);
+    })
+    .await
 }
 
 /// Which secret store and owner check this system uses, and whether the check

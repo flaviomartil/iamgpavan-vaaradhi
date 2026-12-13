@@ -450,6 +450,8 @@ const STREAM_PAGE: usize = 200;
 /// One page of a collection key, from `cursor` (None = the start). Returns the items
 /// in the same shape as `get_key`'s value and the cursor of the next page, if any:
 /// a SCAN cursor (hash, set), an offset (list, zset) or the last entry id (stream).
+/// A hash or set can end with an empty page (SCAN may return a non-zero cursor
+/// after its last element); an empty page never has a next cursor.
 /// Read-only commands only.
 pub async fn page(
     c: &mut Conn,
@@ -1181,6 +1183,96 @@ mod tests {
 }
 
 #[cfg(test)]
+mod paging_tests {
+    //! `page()` against scripted SCAN replies, so the cursor edge cases run
+    //! without a live Redis.
+    use super::*;
+    use tokio::io::DuplexStream;
+
+    fn bulk(s: &str) -> String {
+        format!("${}\r\n{s}\r\n", s.len())
+    }
+
+    /// A SCAN reply: next cursor and a flat list of elements.
+    fn scan_reply(cursor: &str, elems: &[String]) -> String {
+        let mut out = format!("*2\r\n{}*{}\r\n", bulk(cursor), elems.len());
+        for e in elems {
+            out.push_str(&bulk(e));
+        }
+        out
+    }
+
+    fn pairs(n: usize) -> Vec<String> {
+        (0..n)
+            .flat_map(|i| [format!("f{i}"), format!("v{i}")])
+            .collect()
+    }
+
+    /// A connection whose server side already holds `replies`, in order.
+    async fn scripted(replies: &[String]) -> (Conn, DuplexStream) {
+        let (mut server, client) = tokio::io::duplex(1 << 20);
+        for r in replies {
+            server.write_all(r.as_bytes()).await.unwrap();
+        }
+        let c = Conn {
+            io: BufReader::new(Box::new(client)),
+        };
+        (c, server)
+    }
+
+    /// Commands the client sent, as RESP text.
+    async fn sent(c: Conn, mut server: DuplexStream) -> String {
+        drop(c);
+        let mut buf = String::new();
+        server.read_to_string(&mut buf).await.unwrap();
+        buf
+    }
+
+    #[tokio::test]
+    async fn a_full_page_can_be_followed_by_an_empty_last_page() {
+        let (mut c, server) =
+            scripted(&[scan_reply("7", &pairs(PAGE)), scan_reply("0", &[])]).await;
+
+        let (items, next) = page(&mut c, "h", "hash", None).await.unwrap();
+        assert_eq!(items.as_array().unwrap().len(), PAGE);
+        assert_eq!(items[0], json!(["f0", "v0"]));
+        assert_eq!(next.as_deref(), Some("7"));
+
+        let (items, next) = page(&mut c, "h", "hash", Some("7")).await.unwrap();
+        assert!(items.as_array().unwrap().is_empty());
+        assert_eq!(next, None, "an empty page must be the last one");
+
+        let wire = sent(c, server).await;
+        assert!(wire.contains(&format!("{}{}{}", bulk("h"), bulk("7"), bulk("COUNT"))));
+    }
+
+    #[tokio::test]
+    async fn empty_replies_mid_scan_are_skipped_not_returned_as_pages() {
+        let (mut c, server) = scripted(&[
+            scan_reply("3", &[]),
+            scan_reply("9", &[]),
+            scan_reply("0", &pairs(2)),
+        ])
+        .await;
+        let (items, next) = page(&mut c, "h", "hash", None).await.unwrap();
+        assert_eq!(items, json!([["f0", "v0"], ["f1", "v1"]]));
+        assert_eq!(next, None);
+        assert_eq!(sent(c, server).await.matches("HSCAN").count(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_set_keeps_scanning_until_the_page_is_full() {
+        let first: Vec<String> = (0..300).map(|i| format!("m{i}")).collect();
+        let second: Vec<String> = (300..600).map(|i| format!("m{i}")).collect();
+        let (mut c, server) = scripted(&[scan_reply("5", &first), scan_reply("8", &second)]).await;
+        let (items, next) = page(&mut c, "s", "set", None).await.unwrap();
+        assert_eq!(items.as_array().unwrap().len(), 600);
+        assert_eq!(next.as_deref(), Some("8"));
+        assert_eq!(sent(c, server).await.matches("SSCAN").count(), 2);
+    }
+}
+
+#[cfg(test)]
 mod paging_live_tests {
     // Live: a local Redis on 6379 (`cargo test -- --ignored`).
     use super::{Conn, connect, page};
@@ -1195,14 +1287,18 @@ mod paging_live_tests {
     }
 
     /// Follow `next` until the end; returns every item.
+    ///
+    /// The last page may be empty: HSCAN / SSCAN can return a non-zero cursor after
+    /// the final element, and only the next call (no items, cursor 0) ends the scan.
+    /// An empty page that still points at another one would be a bug.
     async fn all(c: &mut Conn, key: &str, kind: &str) -> Vec<serde_json::Value> {
         let (first, mut next) = page(c, key, kind, None).await.unwrap();
         let mut items = first.as_array().unwrap().clone();
         while let Some(cur) = next {
             let (more, n) = page(c, key, kind, Some(&cur)).await.unwrap();
             assert!(
-                !more.as_array().unwrap().is_empty(),
-                "empty page before the end"
+                n.is_none() || !more.as_array().unwrap().is_empty(),
+                "empty {kind} page that is not the last"
             );
             items.extend(more.as_array().unwrap().iter().cloned());
             next = n;

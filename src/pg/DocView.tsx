@@ -12,7 +12,7 @@ const DiagramDoc = lazy(() => import("./diagram/DiagramDoc"));
 
 export type Doc = (
   | { id: string; db: string; kind: "query"; title: string; sql: string }
-  | { id: string; db: string; kind: "table"; schema: string; table: string; view?: TableState }
+  | { id: string; db: string; kind: "table"; schema: string; table: string; view?: TableState; /** Bumped to remount with a new `view`. */ rev?: number }
   | { id: string; db: string; kind: "overview" }
   | { id: string; db: string; kind: "diagram" }
 ) & {
@@ -27,7 +27,7 @@ export interface DocActions {
   setDirty: (id: string, dirty: boolean) => void;
   rebind: (id: string, name: string) => void;
   newQueryOn: (name: string) => void;
-  openTable: (db: string, schema: string, table: string) => void;
+  openTable: (db: string, schema: string, table: string, view?: TableState) => void;
   schemaChanged: (db: string) => void;
 }
 
@@ -56,7 +56,7 @@ export const DocView = memo(function DocView({ doc: d, client, hidden, active, l
   const onView = useCallback((view: TableState) => actions.setView(d.id, view), [actions, d.id]);
   const onDirty = useCallback((dirty: boolean) => actions.setDirty(d.id, dirty), [actions, d.id]);
   const onSchemaChanged = useCallback(() => actions.schemaChanged(d.db), [actions, d.db]);
-  const onOpenTable = useCallback((schema: string, table: string) => actions.openTable(d.db, schema, table), [actions, d.db]);
+  const onOpenTable = useCallback((schema: string, table: string, view?: TableState) => actions.openTable(d.db, schema, table, view), [actions, d.db]);
   const target = useMemo<QueryTarget | undefined>(
     () =>
       targetKind && client
@@ -80,7 +80,7 @@ export const DocView = memo(function DocView({ doc: d, client, hidden, active, l
       ) : (
         <ErrorBoundary scope="this tab">
           {d.kind === "table" ? (
-            <TableDoc client={client} schema={d.schema} table={d.table} state={d.view} onStateChange={onView} active={active} onDirtyChange={onDirty} />
+            <TableDoc client={client} schema={d.schema} table={d.table} state={d.view} onStateChange={onView} active={active} onDirtyChange={onDirty} onOpenTable={onOpenTable} />
           ) : d.kind === "overview" ? (
             <OverviewDoc client={client} />
           ) : d.kind === "diagram" ? (

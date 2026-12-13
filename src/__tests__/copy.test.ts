@@ -21,5 +21,7 @@ describe("grid copy formats", () => {
   });
   it("Markdown escapes pipes and newlines", () => {
     expect(toMarkdown(cols, rows).split("\n")[4]).toBe("| 3 | a\\|b<br>c |");
+    // A value's own backslash is escaped, so it can't cancel the pipe's escape.
+    expect(toMarkdown(["v"], [["a\\|b\rc\\"]]).split("\n")[2]).toBe("| a\\\\\\|b<br>c\\\\ |");
   });
 });

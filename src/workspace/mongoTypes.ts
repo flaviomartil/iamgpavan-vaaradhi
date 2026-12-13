@@ -3,6 +3,8 @@ export type Doc = Record<string, unknown>;
 export interface FindResult {
   documents: Doc[];
   total: number | null;
+  /** The total is collection metadata (no filter), not a count. */
+  estimated?: boolean;
   elapsedMs: number;
 }
 export interface Schema {

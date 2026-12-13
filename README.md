@@ -281,7 +281,7 @@ On Windows and Linux, use Ctrl instead of ⌘. The [full list](https://iamgpavan
 
 ## Roadmap
 
-- **Next:** signed and notarised builds, in-app updates, and more hardening for MySQL / MariaDB.
+- **Next:** signed and notarised builds, and more hardening for MySQL / MariaDB.
 - **More databases** under consideration: ClickHouse, SQL Server, Elasticsearch / OpenSearch, DynamoDB and Cassandra.
 - **Kafka** is on hold until it can be supported safely; the [decision record](https://iamgpavan.github.io/vaaradhi/decisions/0005-kafka-deferred) explains why.
 
@@ -305,7 +305,7 @@ Yes, on purpose: click **Unlock writes**, pass the owner check, and the session 
 
 ### Does it send anything to the internet?
 
-Only connections to the servers you configure. The optional update check fetches the public release list from GitHub once a day, sends nothing about you, and stays off until you agree to it.
+Only connections to the servers you configure. The optional update check fetches the public release list from GitHub once a day, sends nothing about you, and stays off until you agree to it. **Download and install** fetches the installer from the GitHub release only when you click it, and checks it against the release's `SHA256SUMS`.
 
 ### Can I try it without touching my real databases?
 

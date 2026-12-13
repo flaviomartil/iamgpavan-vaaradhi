@@ -7,9 +7,21 @@ import { clamp, type usePaneWidth } from "./pane";
  * Axis "y" is an in-flow bar under a top pane and resizes its height.
  * Drag, arrow keys, or double-click to reset.
  */
-export function Splitter({ state, label, axis = "x" }: { state: ReturnType<typeof usePaneWidth>; label: string; axis?: "x" | "y" }) {
+export function Splitter({
+  state,
+  label,
+  axis = "x",
+  side = "left",
+}: {
+  state: ReturnType<typeof usePaneWidth>;
+  label: string;
+  axis?: "x" | "y";
+  /** Which side of the divider the pane sits on (x axis). "right": on the left edge of a right pane. */
+  side?: "left" | "right";
+}) {
   const { width, setWidth, commit, pane } = state;
   const y = axis === "y";
+  const dir = !y && side === "right" ? -1 : 1;
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -20,7 +32,7 @@ export function Splitter({ state, label, axis = "x" }: { state: ReturnType<typeo
     let last = width;
     document.body.classList.add("resizing");
     const move = (ev: globalThis.PointerEvent) => {
-      last = clamp(width + (y ? ev.clientY : ev.clientX) - x0, pane);
+      last = clamp(width + dir * ((y ? ev.clientY : ev.clientX) - x0), pane);
       setWidth(last);
     };
     const up = () => {
@@ -37,8 +49,8 @@ export function Splitter({ state, label, axis = "x" }: { state: ReturnType<typeo
 
   const onKeyDown = (e: KeyboardEvent) => {
     const step = e.shiftKey ? 64 : 16;
-    if (e.key === (y ? "ArrowUp" : "ArrowLeft")) commit(width - step);
-    else if (e.key === (y ? "ArrowDown" : "ArrowRight")) commit(width + step);
+    if (e.key === (y ? "ArrowUp" : "ArrowLeft")) commit(width - dir * step);
+    else if (e.key === (y ? "ArrowDown" : "ArrowRight")) commit(width + dir * step);
     else return;
     e.preventDefault();
   };
@@ -53,7 +65,7 @@ export function Splitter({ state, label, axis = "x" }: { state: ReturnType<typeo
       aria-valuemin={pane.min}
       aria-valuemax={pane.max}
       tabIndex={0}
-      style={y ? undefined : { left: width }}
+      style={y ? undefined : side === "right" ? { left: 0 } : { left: width }}
       title="Drag to resize · double-click to reset"
       onPointerDown={onPointerDown}
       onDoubleClick={() => commit(pane.initial)}

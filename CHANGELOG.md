@@ -4,6 +4,33 @@ Notable changes to Vaaradhi, newest first. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.1.0-beta.10] - 2026-12-13
+
+### Added
+
+- **Row details panel for big values.** JSON is indented and grows to fit; **Expand** (or double-click) opens a large view with a Tree / Text toggle, expand and collapse all, Format, and a JSON check before Apply. Search finds keys and values and opens the branches that hold them; each tree node can copy its path as SQL (`detail->'request'->>'id'` in PostgreSQL, `JSON_EXTRACT` in MySQL and SQLite). Move between rows with ⌥↑ / ⌥↓ without closing the view. The panel can be resized and, on wide tables, filtered by column name.
+- **Load full value:** cells cut at 10 KB show a notice; in a table tab, **Load full value** reads the whole value by primary key, and it can then be viewed and edited in full.
+- **Exact row count:** an estimated total in the table footer is a button that counts the rows exactly.
+- **Follow foreign keys** (PostgreSQL, MySQL, SQLite): right-click a foreign key cell to open the referenced row in its table, or any cell to list the rows in other tables that reference this one. The target tab opens filtered to the key; an open tab with unsaved changes is left alone and a second tab opens. Foreign key cells are underlined.
+- **Hide and reorder columns** in a table tab: the **Columns** button lists every column with a checkbox and move buttons, and a column header's menu has **Hide column**. The layout is kept per table while the app runs, like column widths, and is not saved to disk. Row details still show every column; **Export all** exports every column.
+- **Export as SQL INSERT or Markdown** (PostgreSQL, MySQL, SQLite): **Export all** streams a whole table or result as `INSERT` statements of 100 rows each, with names and strings quoted for the engine, or as a Markdown table. The grid menu adds **Copy row as SQL INSERT** and **Copy all as SQL INSERT**; a new row's unset columns are left out, so the table's defaults apply. A query result inserts into `query_result`; rename it before running.
+- **Download and install updates from the app** (the `.dmg`, the Windows installer and AppImages): when an update is available, one click downloads the installer from the GitHub release, checks it against the release's `SHA256SUMS`, saves it to Downloads and opens it. Nothing is downloaded until you click. Homebrew, `.deb` and `.rpm` installs keep showing their upgrade command.
+
+### Changed
+
+- **Faster with big values:** Redis hashes, sets, sorted sets and lists over 300 rows render only the rows in view; the JSON tree shows 500 children per branch with **Show more**; a JSON field is parsed once per row.
+- **MongoDB** totals for an unfiltered collection come from the collection's metadata instead of counting every document. **SQLite** stops counting a table page's rows after 3 seconds, as PostgreSQL and MySQL already did.
+- **Tab labels** keep the table name readable when many tabs are open; the database name gives way first.
+
+### Fixed
+
+- **Next page no longer disappears when a table's row estimate is out of date.** An estimate never hides Next or shows a total below the rows on screen, and the last page shows the exact total.
+- **Row details:** the expanded value in a query result no longer closes when moving to the next row.
+
+### Security
+
+- **Dependencies:** serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659), p521 0.14.1 (RUSTSEC-2026-0662) and serde 1.0.230 (1.0.229 was yanked).
+
 ## [0.1.0-beta.9] - 2026-12-06
 
 The first public release, and the first with Windows and Linux builds. It replaces
@@ -133,7 +160,8 @@ The first beta, for macOS.
 - Redis key tree, server information and slow log; MongoDB table and tree views, an aggregation builder and schema sampling.
 - Passwords in the macOS Keychain, read-only production connections with an idle disconnect, and confirmation for destructive statements.
 
-[Unreleased]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.9...HEAD
+[Unreleased]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.10...HEAD
+[0.1.0-beta.10]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.9...v0.1.0-beta.10
 [0.1.0-beta.9]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.7...v0.1.0-beta.9
 [0.1.0-beta.7]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.6...v0.1.0-beta.7
 [0.1.0-beta.6]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.5...v0.1.0-beta.6

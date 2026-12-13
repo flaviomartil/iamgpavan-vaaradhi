@@ -74,10 +74,14 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
             --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | .id" | head -n1)
           if [ -z "$id" ]; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft $prerelease \
-              --verify-tag --title "$title" --notes "$notes"
-            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
-              --jq ".[] | select(.tag_name == \"$TAG\" and .draft) | .id" | head -n1)
+            # The tag must already exist: creating a release would otherwise make one.
+            gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent
+            # Take the id from the create reply: the release list can lag behind it
+            # for a moment, which failed the beta.10 run.
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
+              -f tag_name="$TAG" -f name="$title" -f body="$notes" \
+              -F draft=true -F prerelease="$([ -n "$prerelease" ] && echo true || echo false)" \
+              --jq .id)
           fi
           test -n "$id"
           echo "id=$id" >> "$GITHUB_OUTPUT"

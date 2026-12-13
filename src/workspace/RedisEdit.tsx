@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Clock, MoreHorizontal, Pencil, Plus, Trash2, TriangleAlert, X } from "lucide-react";
+import { SpacerRow, useRowWindow } from "./useRowWindow";
 import { ContextMenu } from "../ContextMenu";
 import { asApiError } from "../api";
 import { looksClipped } from "../grid/edits";
@@ -233,6 +234,7 @@ export function CollectionEdit({ client, keyName, type, value, onChanged }: { cl
   const rows: Row[] = pairs
     ? ((value as [string, string][]) ?? []).map(([a, b], index) => ({ a, b, index }))
     : ((value as string[]) ?? []).map((a, index) => ({ a, index }));
+  const win = useRowWindow(rows.length);
   const done = (ok: boolean) => ok && (setEditing(undefined), onChanged());
   const heads = type === "hash" ? ["Field", "Value"] : type === "zset" ? ["Member", "Score"] : type === "list" ? ["Index", "Value"] : ["#", "Member"];
 
@@ -299,11 +301,12 @@ export function CollectionEdit({ client, keyName, type, value, onChanged }: { cl
             <th className="rx-act" />
           </tr>
         </thead>
-        <tbody>
-          {rows.map((r) => {
+        <tbody ref={win.bodyRef}>
+          {win.padTop > 0 && <SpacerRow height={win.padTop} cols={3} />}
+          {(win.indices ? win.indices.map((i) => rows[i]) : rows).map((r) => {
             const on = editing?.index === r.index;
             return (
-              <tr key={r.index} className={on ? "rx-editing" : undefined}>
+              <tr key={r.index} data-index={r.index} ref={win.measure} className={on ? "rx-editing" : undefined}>
                 <td className={pairs ? undefined : "rownum"}>{pairs ? r.a : r.index}</td>
                 <td>
                   {on ? (
@@ -331,6 +334,7 @@ export function CollectionEdit({ client, keyName, type, value, onChanged }: { cl
               </tr>
             );
           })}
+          {win.padBottom > 0 && <SpacerRow height={win.padBottom} cols={3} />}
           {rows.length === 0 && (
             <tr>
               <td colSpan={3} className="muted kv-empty">

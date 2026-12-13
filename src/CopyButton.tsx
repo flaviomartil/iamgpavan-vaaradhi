@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 
 interface Props {
@@ -8,10 +8,12 @@ interface Props {
   title?: string;
   className?: string;
   size?: number;
+  /** Icon in place of the copy glyph (the check still shows after copying). */
+  icon?: ReactNode;
 }
 
 /** Copies to the clipboard and shows a check for a moment. */
-export function CopyButton({ text, label, title = "Copy", className, size = 12 }: Props) {
+export function CopyButton({ text, label, title = "Copy", className, size = 12, icon }: Props) {
   const [done, setDone] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -28,7 +30,7 @@ export function CopyButton({ text, label, title = "Copy", className, size = 12 }
   };
   return (
     <button className={className ?? (label ? "btn sm" : "icon-btn sm")} title={done ? "Copied" : title} aria-label={label ?? title} onClick={copy}>
-      {done ? <Check size={size} /> : <Copy size={size} />}
+      {done ? <Check size={size} /> : (icon ?? <Copy size={size} />)}
       {label}
     </button>
   );

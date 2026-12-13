@@ -89,4 +89,11 @@ A successful check proves the file was built by this repository's release workfl
 
 ## Updates
 
-The first time Vaaradhi opens, it asks whether to check for updates on launch. The check is off unless you say yes; change it with the **Info** button at the bottom of the left rail. Vaaradhi does not install updates itself: on macOS run `brew upgrade vaaradhi` or download the new `.dmg`, and elsewhere download the new installer.
+The first time Vaaradhi opens, it asks whether to check for updates on launch. The check is off unless you say yes; change it, or check now, with the **Info** button at the bottom of the left rail.
+
+When a newer release is found:
+
+- **Installed with Homebrew, or from a `.deb` or `.rpm`:** the banner shows the command to run, such as `brew upgrade --cask vaaradhi`.
+- **Otherwise** (the `.dmg`, the Windows installer, an AppImage): click **Download and install**. Vaaradhi downloads the installer from the GitHub release, checks it against the release's `SHA256SUMS`, saves it to Downloads and opens it. Quit Vaaradhi, then install as usual. On Linux the new AppImage is made executable and its folder opens; replace the old one with it. A download that does not match the checksum is deleted.
+
+Nothing is downloaded or installed until you click. See [the decision record](../decisions/0007-update-download) for how the download is checked.

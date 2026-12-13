@@ -128,7 +128,14 @@ export function DocsView({ docs, view, sort, onSort, editing, widths }: { docs: 
         )}
       </div>
       {view === "table" && showRow && docs.length > 0 && (
-        <Inspector columns={grid.columns} row={selected != null ? grid.rows[selected] : undefined} onClose={() => setShowRow(false)} />
+        <Inspector
+          columns={grid.columns}
+          row={selected != null ? grid.rows[selected] : undefined}
+          onClose={() => setShowRow(false)}
+          engine="mongo"
+          onPrev={selected != null && selected > 0 ? () => setSelected(selected - 1) : undefined}
+          onNext={selected != null && selected < grid.rows.length - 1 ? () => setSelected(selected + 1) : undefined}
+        />
       )}
     </div>
   );
