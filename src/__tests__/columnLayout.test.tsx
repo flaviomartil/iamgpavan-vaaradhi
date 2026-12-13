@@ -97,4 +97,22 @@ describe("column picker in a table tab", () => {
     const again = await mount(client);
     expect(headers(again)).toEqual(["email"]);
   });
+
+  it("Copy row as SQL INSERT leaves a new row's unset columns to their defaults", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const v = await mount(setup());
+    fireEvent.click(v.getByRole("button", { name: "Add row" }));
+    fireEvent.doubleClick(cells(v, 0)[1]);
+    const input = v.container.querySelector(".dg-cell.editing textarea, .dg-cell.editing input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Bo" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.contextMenu(cells(v, 0)[1]);
+    await act(async () => fireEvent.click(v.getByRole("menuitem", { name: "Copy row as SQL INSERT" })));
+    expect(writeText).toHaveBeenCalledWith(`INSERT INTO "public"."users" ("name") VALUES\n('Bo');\n`);
+    // A loaded row keeps every column, NULLs included.
+    fireEvent.contextMenu(cells(v, 1)[0]);
+    await act(async () => fireEvent.click(v.getByRole("menuitem", { name: "Copy row as SQL INSERT" })));
+    expect(writeText).toHaveBeenLastCalledWith(`INSERT INTO "public"."users" ("id", "name", "email") VALUES\n('1', 'Ann', 'ann@x.io');\n`);
+  });
 });

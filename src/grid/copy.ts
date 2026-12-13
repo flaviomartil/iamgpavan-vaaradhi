@@ -38,13 +38,36 @@ const sqlLiteral = (engine: string, v: Cell) => {
   return `'${engine === "mysql" ? s.replace(/\\/g, "\\\\") : s}'`;
 };
 
-/** INSERT statements for `rows`, values as string literals, NULL bare. */
-export function toSqlInsert(engine: string, table: string[], columns: string[], rows: Cell[][]): string {
+/**
+ * INSERT statements for `rows`, values as string literals, NULL bare. `skip(i, c)`
+ * leaves a column out of row `i` (a new row's unset column, so the table default
+ * applies). Consecutive rows with the same columns share a statement.
+ */
+export function toSqlInsert(engine: string, table: string[], columns: string[], rows: Cell[][], skip?: (row: number, col: number) => boolean): string {
   if (!rows.length) return "";
-  const head = `INSERT INTO ${table.map((p) => sqlIdent(engine, p)).join(".")} (${columns.map((c) => sqlIdent(engine, c)).join(", ")}) VALUES\n`;
+  const name = table.map((p) => sqlIdent(engine, p)).join(".");
+  const used = rows.map((_, i) => columns.map((_, c) => !skip?.(i, c)));
   const out: string[] = [];
-  for (let i = 0; i < rows.length; i += INSERT_BATCH)
-    out.push(head + rows.slice(i, i + INSERT_BATCH).map((r) => `(${r.map((v) => sqlLiteral(engine, v)).join(", ")})`).join(",\n") + ";");
+  let i = 0;
+  while (i < rows.length) {
+    const key = used[i].join();
+    let j = i + 1;
+    while (j < rows.length && j - i < INSERT_BATCH && used[j].join() === key) j++;
+    const cols = columns.map((_, c) => c).filter((c) => used[i][c]);
+    if (!cols.length)
+      // Every column left to its default.
+      for (let k = i; k < j; k++) out.push(engine === "mysql" ? `INSERT INTO ${name} () VALUES ();` : `INSERT INTO ${name} DEFAULT VALUES;`);
+    else
+      out.push(
+        `INSERT INTO ${name} (${cols.map((c) => sqlIdent(engine, columns[c])).join(", ")}) VALUES\n` +
+          rows
+            .slice(i, j)
+            .map((r) => `(${cols.map((c) => sqlLiteral(engine, r[c])).join(", ")})`)
+            .join(",\n") +
+          ";",
+      );
+    i = j;
+  }
   return out.join("\n\n") + "\n";
 }
 

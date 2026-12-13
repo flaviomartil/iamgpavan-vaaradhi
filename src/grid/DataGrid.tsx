@@ -38,7 +38,12 @@ interface Props {
   /** Extra classes for staged state (edited cells, deleted or new rows). */
   cellClass?: (row: number, col: number) => string | undefined;
   /** The table "Copy as SQL INSERT" names (SQL results); without it the items are hidden. */
-  insertTarget?: { engine: string; table: string[] };
+  insertTarget?: {
+    engine: string;
+    table: string[];
+    /** Leave this cell's column out of the row's INSERT (a new row's unset column: use the default). */
+    skip?: (row: number, col: number) => boolean;
+  };
   /** Extra header menu items (after Fit / Reset widths). */
   headerItems?: (col: number) => MenuItem[];
   rowClass?: (row: number) => string | undefined;
@@ -119,7 +124,8 @@ export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selecte
     );
   };
   // The table's own column names (not the de-duplicated display keys).
-  const insert = (rs: (string | null)[][]) => toSqlInsert(insertTarget!.engine, insertTarget!.table, columns.map((c) => c.name), rs);
+  const insert = (at: number[]) =>
+    toSqlInsert(insertTarget!.engine, insertTarget!.table, columns.map((c) => c.name), at.map((r) => rows[r]), insertTarget!.skip && ((i, c) => insertTarget!.skip!(at[i], c)));
   const plural = (n: number) => `${n.toLocaleString()} row${n === 1 ? "" : "s"}`;
 
   const menuItems = (row: number, col: number): MenuItem[] => [
@@ -132,8 +138,8 @@ export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selecte
     { label: "Copy all as Markdown", onSelect: () => copy(toMarkdown(names, rows), plural(rows.length)) },
     ...(insertTarget
       ? [
-          { label: "Copy row as SQL INSERT", onSelect: () => copy(insert([rows[row]]), "row as INSERT") },
-          { label: "Copy all as SQL INSERT", onSelect: () => copy(insert(rows), plural(rows.length)) },
+          { label: "Copy row as SQL INSERT", onSelect: () => copy(insert([row]), "row as INSERT") },
+          { label: "Copy all as SQL INSERT", onSelect: () => copy(insert(rows.map((_, r) => r)), plural(rows.length)) },
         ]
       : []),
     { label: "Export CSV to Downloads", onSelect: () => save("csv") },

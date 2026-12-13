@@ -420,7 +420,14 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                   selected={selected}
                   onSelect={setSelected}
                   exportName={`${schema}.${table}`}
-                  insertTarget={{ engine: client.engine, table: [schema, table] }}
+                  insertTarget={{
+                    engine: client.engine,
+                    table: [schema, table],
+                    skip: (r, gc) => {
+                      const p = at(r);
+                      return p.ins != null && !(names[real(gc)] in staged.inserts[p.ins]);
+                    },
+                  }}
                   widths={widths}
                   onWidths={setWidths}
                   canEdit={editable ? (r, c) => canEdit(r, real(c)) : undefined}
