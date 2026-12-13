@@ -105,8 +105,23 @@ for (const f of facts) {
   }
 }
 
-// Drop HTML tags, then any `<` or `>` left over (`<<a>b>` must not leave `<b>`).
-const stripTags = (s) => s.replace(/<[^>]*>/g, "").replace(/[<>]/g, "");
+// Drop HTML tags: everything between `<` and its `>`, nesting counted, so
+// `<<a>b>` leaves nothing behind. A `<` that never closes is kept as text.
+const stripTags = (s) => {
+  let out = "";
+  let pending = "";
+  let depth = 0;
+  for (const ch of s) {
+    if (ch === "<") {
+      depth++;
+      pending += ch;
+    } else if (depth) {
+      pending += ch;
+      if (ch === ">" && --depth === 0) pending = "";
+    } else out += ch;
+  }
+  return out + pending;
+};
 
 // GitHub's heading anchor: lower case, punctuation dropped, spaces to dashes.
 const slug = (h) =>
