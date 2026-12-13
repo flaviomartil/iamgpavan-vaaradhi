@@ -574,7 +574,14 @@ export function QueryDoc({ client, active, sql, onSqlChange, target, onSchemaCha
           )}
         </div>
         {showRow && panel.kind === "result" && current?.result && !current.plan && (
-          <Inspector columns={currentCols} row={selected != null ? current.result.rows[selected] : undefined} onClose={() => setShowRow(false)} />
+          <Inspector
+            columns={currentCols}
+            row={selected != null ? current.result.rows[selected] : undefined}
+            onClose={() => setShowRow(false)}
+            engine={client.engine}
+            onPrev={selected != null && selected > 0 ? () => setSelected(selected - 1) : undefined}
+            onNext={selected != null && selected < current.result.rows.length - 1 ? () => setSelected(selected + 1) : undefined}
+          />
         )}
       </div>
     </div>

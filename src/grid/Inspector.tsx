@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronsDownUp, ChevronsUpDown, Maximize2, Search, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Loader2, Maximize2, Search, X } from "lucide-react";
 import { CopyButton } from "../CopyButton";
-import { JsonTree } from "../mongo/JsonTree";
+import { Hl, JsonTree } from "../mongo/JsonTree";
+import { looksClipped } from "./edits";
+import { jsonPathSql, type PathStep } from "./jsonPath";
 import { PANES, usePaneWidth } from "../pane";
 import { Splitter } from "../Splitter";
 import type { GridColumn } from "./DataGrid";
@@ -97,25 +99,84 @@ function FieldEditor({ value, type, onCommit, label }: { value: string | null; t
   );
 }
 
+/** "Cut at 10 KB" notice, with a button to read the whole value when the caller can. */
+function ClipNotice({ load }: { load?: { busy: boolean; error?: string; run: () => void } }) {
+  return (
+    <div className="clip-notice small">
+      {load ? (
+        <>
+          <span>Shown up to 10 KB.</span>
+          <button className="btn ghost sm" onClick={load.run} disabled={load.busy}>
+            {load.busy && <Loader2 size={12} className="spin" />}
+            Load full value
+          </button>
+          {load.error && <span className="clip-error">{load.error}</span>}
+        </>
+      ) : (
+        <span>Shown up to 10 KB. Open the table to load the whole value.</span>
+      )}
+    </div>
+  );
+}
+
+/** Row navigation for the panel and the sheet. */
+interface Nav {
+  onPrev?: () => void;
+  onNext?: () => void;
+  /** Why the buttons are off, if they are. */
+  blocked?: string;
+}
+
+function NavButtons({ nav }: { nav: Nav }) {
+  if (!nav.onPrev && !nav.onNext && !nav.blocked) return null;
+  const tip = (dir: string, key: string) => nav.blocked ?? `${dir} row (⌥${key})`;
+  return (
+    <>
+      <button className="icon-btn sm" onClick={nav.onPrev} disabled={!nav.onPrev || !!nav.blocked} aria-label="Previous row" title={tip("Previous", "↑")}>
+        <ChevronUp size={13} />
+      </button>
+      <button className="icon-btn sm" onClick={nav.onNext} disabled={!nav.onNext || !!nav.blocked} aria-label="Next row" title={tip("Next", "↓")}>
+        <ChevronDown size={13} />
+      </button>
+    </>
+  );
+}
+
 /** One field in a large sheet, for JSON and long text the side panel is too narrow for. */
 function FieldSheet({
   name,
   type,
   value,
+  engine,
+  load,
+  nav,
+  onDirty,
   onCommit,
   onClose,
 }: {
   name: string;
   type?: string;
   value: string | null;
+  engine?: string;
+  /** Set when the value is clipped. */
+  load?: { busy: boolean; error?: string; run: () => void } | null;
+  nav: Nav;
+  onDirty: (dirty: boolean) => void;
   onCommit?: (v: string | null) => void;
   onClose: () => void;
 }) {
   const shown = pretty(value, type) ?? "";
   const [text, setText] = useState(shown);
   const [error, setError] = useState<string | null>(null);
+  // A new row (or a loaded full value) replaces the text.
+  useEffect(() => {
+    setText(shown);
+    setError(null);
+  }, [shown]);
   const dirty = text !== shown;
-  const tree = isJson(type) ? parseTree(text) : undefined;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
+  const tree = useMemo(() => (isJson(type) ? parseTree(text) : undefined), [type, text]);
   // Read-only opens as a tree; editing opens as text. A remembered choice wins.
   const [view, setViewState] = useState<SheetView>(() => loadView() ?? (onCommit ? "text" : "tree"));
   const setView = (v: SheetView) => {
@@ -129,6 +190,36 @@ function FieldSheet({
   // Remount the tree to apply expand/collapse all.
   const [depth, setDepth] = useState({ n: 1, gen: 0 });
   const showTree = view === "tree" && tree !== undefined;
+
+  // Search: debounced, highlights in both views; Enter / Shift+Enter walk the hits.
+  const [search, setSearch] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQ(search.trim().toLowerCase()), 150);
+    return () => clearTimeout(t);
+  }, [search]);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [hits, setHits] = useState({ n: 0, at: -1 });
+  const marks = () => [...(bodyRef.current?.querySelectorAll<HTMLElement>("mark.jt-hit") ?? [])];
+  const goTo = (i: number) => {
+    const all = marks();
+    all.forEach((m) => m.classList.remove("current"));
+    if (!all.length) return setHits({ n: 0, at: -1 });
+    const at = ((i % all.length) + all.length) % all.length;
+    all[at].classList.add("current");
+    all[at].scrollIntoView?.({ block: "center" });
+    setHits({ n: all.length, at });
+  };
+  // After each render that can change the marks, recount and show the first.
+  useEffect(() => {
+    if (!q) return setHits({ n: 0, at: -1 });
+    goTo(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, showTree, text, depth.gen]);
+
+  const copyPath = useCallback((path: PathStep[], leaf: boolean) => jsonPathSql(engine ?? "", name, path, leaf), [engine, name]);
+
   const save = () => {
     if (isJson(type)) {
       try {
@@ -157,15 +248,33 @@ function FieldSheet({
         aria-label={name}
         onKeyDown={(e) => {
           if (e.key === "Escape") (e.stopPropagation(), onClose());
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && onCommit) (e.preventDefault(), save());
+          else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && onCommit) (e.preventDefault(), save());
+          else if (e.key === "f" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), e.stopPropagation(), searchRef.current?.focus(), searchRef.current?.select());
         }}
       >
         <div className="sheet-head">
-          <div>
+          <div className="field-sheet-title">
             <h2>{name}</h2>
             {type && <p className="muted mono">{type}</p>}
           </div>
+          <div className="field-sheet-search">
+            <Search size={12} className="muted" />
+            <input
+              ref={searchRef}
+              value={search}
+              placeholder="Search keys and values"
+              aria-label="Search in value"
+              spellCheck={false}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.preventDefault(), goTo(hits.at + (e.shiftKey ? -1 : 1)));
+                else if (e.key === "Escape" && search) (e.stopPropagation(), setSearch(""));
+              }}
+            />
+            {q && <span className="muted small" aria-live="polite">{hits.n ? `${hits.at + 1}/${hits.n}` : "0"}</span>}
+          </div>
           <span className="spacer" />
+          <NavButtons nav={nav} />
           {showTree && (
             <>
               <button className="icon-btn sm" onClick={() => setDepth((d) => ({ n: Infinity, gen: d.gen + 1 }))} aria-label="Expand all" title="Expand all">
@@ -191,12 +300,13 @@ function FieldSheet({
             <X size={13} />
           </button>
         </div>
-        <div className="sheet-body">
+        <div className="sheet-body" ref={bodyRef}>
+          {load && <ClipNotice load={load} />}
           {showTree ? (
             <div className="field-sheet-tree">
-              <JsonTree key={depth.gen} doc={tree} openDepth={depth.n} />
+              <JsonTree key={`${depth.gen}|${q}`} doc={tree} openDepth={depth.n} search={q} copyPath={copyPath} />
             </div>
-          ) : onCommit ? (
+          ) : onCommit && !q ? (
             <textarea
               autoFocus
               aria-label={`Edit ${name}`}
@@ -205,8 +315,11 @@ function FieldSheet({
               onChange={(e) => (setText(e.target.value), setError(null))}
             />
           ) : (
-            <pre className="field-sheet-value">{text}</pre>
+            <pre className="field-sheet-value">
+              <Hl text={text} q={q} />
+            </pre>
           )}
+          {onCommit && q && !showTree && <div className="muted small">Clear the search to edit.</div>}
           {error && <div className="small" style={{ color: "var(--danger)" }}>{error}</div>}
         </div>
         {onCommit && (
@@ -263,12 +376,40 @@ interface Props {
   /** Editable fields; edits are staged by the caller. */
   canEdit?: (col: number) => boolean;
   onEdit?: (col: number, value: string | null) => void;
+  /** SQL dialect for "copy path" ("postgres", "mysql", "sqlite"; "mongo" or none: a generic path). */
+  engine?: string;
+  /** Read the whole of a clipped value into the row (offered only when given). */
+  onLoadFull?: (col: number) => Promise<void>;
+  /** Move the selection; undefined at the ends. */
+  onPrev?: () => void;
+  onNext?: () => void;
 }
 
 /** Selected row as a vertical form. */
-export function Inspector({ columns, row, onClose, canEdit, onEdit }: Props) {
+export function Inspector({ columns, row, onClose, canEdit, onEdit, engine, onLoadFull, onPrev, onNext }: Props) {
+  // The sheet stays open while moving between rows of the same result.
   const [expanded, setExpanded] = useState<number | null>(null);
-  useEffect(() => setExpanded(null), [row]);
+  useEffect(() => setExpanded(null), [columns]);
+  const [sheetDirty, setSheetDirty] = useState(false);
+  const nav: Nav = { onPrev, onNext, blocked: sheetDirty ? "Apply or cancel the change first" : undefined };
+  // Per-field "load full value" state, for the current row.
+  const [loads, setLoads] = useState<Record<number, { busy: boolean; error?: string }>>({});
+  useEffect(() => setLoads({}), [row]);
+  const loadFor = (i: number) => {
+    if (!row || !looksClipped(row[i])) return null;
+    if (!onLoadFull) return undefined;
+    const st = loads[i] ?? { busy: false };
+    return {
+      ...st,
+      run: () => {
+        setLoads((l) => ({ ...l, [i]: { busy: true } }));
+        onLoadFull(i).then(
+          () => setLoads((l) => ({ ...l, [i]: { busy: false } })),
+          (e: unknown) => setLoads((l) => ({ ...l, [i]: { busy: false, error: (e as { message?: string })?.message ?? String(e) } })),
+        );
+      },
+    };
+  };
   const pane = usePaneWidth(PANES.inspector);
   const [filter, setFilter] = useState("");
   const filterRef = useRef<HTMLInputElement>(null);
@@ -297,12 +438,17 @@ export function Inspector({ columns, row, onClose, canEdit, onEdit }: Props) {
       style={{ width: pane.width }}
       onKeyDown={(e) => {
         if (showFilter && e.key === "f" && (e.metaKey || e.ctrlKey)) (e.preventDefault(), e.stopPropagation(), filterRef.current?.focus());
+        else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !nav.blocked) {
+          const go = e.key === "ArrowUp" ? onPrev : onNext;
+          if (go) (e.preventDefault(), go());
+        }
       }}
     >
       {splitter}
       <header className="inspector-head">
         <span className="result-title">Row</span>
         <span className="spacer" />
+        <NavButtons nav={nav} />
         <CopyButton text={asJson} label="JSON" />
         <button className="icon-btn sm" onClick={onClose} aria-label="Close inspector">
           <X size={13} />
@@ -349,6 +495,7 @@ export function Inspector({ columns, row, onClose, canEdit, onEdit }: Props) {
                 )}
                 {v != null && <CopyButton text={row[i]!} />}
               </div>
+              {looksClipped(row[i]) && <ClipNotice load={loadFor(i) ?? undefined} />}
               {onEdit && canEdit?.(i) ? (
                 <FieldEditor value={row[i]} type={c.type} label={c.name} onCommit={(nv) => onEdit(i, nv)} />
               ) : v == null ? (
@@ -367,6 +514,10 @@ export function Inspector({ columns, row, onClose, canEdit, onEdit }: Props) {
           name={columns[expanded].name}
           type={columns[expanded].type}
           value={row[expanded]}
+          engine={engine}
+          load={loadFor(expanded)}
+          nav={nav}
+          onDirty={setSheetDirty}
           onCommit={onEdit && canEdit?.(expanded) ? (nv) => onEdit(expanded, nv) : undefined}
           onClose={() => setExpanded(null)}
         />

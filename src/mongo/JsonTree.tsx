@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { ChevronRight, Code } from "lucide-react";
+import type { PathStep } from "../grid/jsonPath";
 import { CopyButton } from "../CopyButton";
 import { cellText } from "./mongoFilter";
 import { Visible } from "../Visible";
@@ -33,27 +34,100 @@ export function Value({ v }: { v: unknown }) {
   return <span>{cellText(o)}</span>;
 }
 
-function Node({ name, v, depth, openDepth = 1 }: { name: string; v: unknown; depth: number; openDepth?: number }) {
+/** Tree-wide options: search highlighting and a "copy path" action. */
+interface TreeCtx {
+  /** Lower-cased search text; empty for none. */
+  q: string;
+  /** Paths (as keys) of branches holding a match; they open on mount. */
+  hits: Set<string>;
+  /** Text for the "copy path" button of a node; none when unset. */
+  copyPath?: (path: PathStep[], leaf: boolean) => string;
+}
+const Ctx = createContext<TreeCtx>({ q: "", hits: new Set() });
+const pathKey = (path: PathStep[]) => JSON.stringify(path);
+
+/** `text` with every case-insensitive occurrence of `q` wrapped in <mark class="jt-hit">. */
+export function Hl({ text, q }: { text: string; q: string }): ReactNode {
+  if (!q) return text;
+  const low = text.toLowerCase();
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (let i = low.indexOf(q); i >= 0; i = low.indexOf(q, i + q.length)) {
+    if (i > at) out.push(text.slice(at, i));
+    out.push(
+      <mark key={i} className="jt-hit">
+        {text.slice(i, i + q.length)}
+      </mark>,
+    );
+    at = i + q.length;
+  }
+  if (!out.length) return text;
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+
+/** Leaf text a search looks at (what the row shows). */
+const leafText = (v: unknown): string => (typeof v === "string" ? v : v === null ? "null" : typeof v === "object" ? (cellText(v as Record<string, unknown>) ?? "") : String(v));
+
+/** Keys of every branch whose subtree holds a key or value containing `q`. */
+function findHits(doc: unknown, q: string): Set<string> {
+  const hits = new Set<string>();
+  if (!q) return hits;
+  const walk = (v: unknown, path: PathStep[]): boolean => {
+    const shown = jsonText(v) ?? v;
+    const container = shown !== null && typeof shown === "object" && !isLeafObject(shown as Record<string, unknown>);
+    if (!container) return leafText(v).toLowerCase().includes(q);
+    let any = false;
+    const entries: [PathStep, unknown][] = Array.isArray(shown) ? shown.map((x, i) => [i, x]) : Object.entries(shown as Record<string, unknown>);
+    for (const [k, x] of entries) {
+      const keyHit = String(k).toLowerCase().includes(q);
+      if (walk(x, [...path, k]) || keyHit) any = true;
+    }
+    if (any) hits.add(pathKey(path));
+    return any;
+  };
+  walk(doc, []);
+  return hits;
+}
+
+function Node({ name, v, depth, openDepth = 1, path }: { name: string; v: unknown; depth: number; openDepth?: number; path: PathStep[] }) {
+  const { q, hits, copyPath } = useContext(Ctx);
   // JSON stored as text opens like an object; it stays text (copy gives the original string).
   const inner = jsonText(v);
   const shown = inner ?? v;
   const container = shown !== null && typeof shown === "object" && !isLeafObject(shown as Record<string, unknown>);
-  const [open, setOpen] = useState(depth < openDepth);
+  const [open, setOpen] = useState(depth < openDepth || hits.has(pathKey(path)));
+  const pathBtn = copyPath && (
+    <CopyButton text={() => copyPath(path, !container)} title={`Copy path to ${name}`} className="jt-copy" size={11} icon={<Code size={11} />} />
+  );
   if (!container)
     return (
       <div className="jt-row" style={{ paddingLeft: depth * 16 + 18 }} title={typeof v === "string" && v.length > 80 ? v.slice(0, 2000) : undefined}>
-        <span className="jt-key">{name}</span>
+        <span className="jt-key">
+          <Hl text={name} q={q} />
+        </span>
         <span className="jt-colon">: </span>
-        <Value v={v} />
+        {q && leafText(v).toLowerCase().includes(q) ? (
+          <span className={typeof v === "string" ? "jt-str" : "jt-num"}>
+            {typeof v === "string" ? '"' : ""}
+            <Hl text={leafText(v)} q={q} />
+            {typeof v === "string" ? '"' : ""}
+          </span>
+        ) : (
+          <Value v={v} />
+        )}
         <CopyButton text={() => copyText(v)} title={`Copy ${name}`} className="jt-copy" size={11} />
+        {pathBtn}
       </div>
     );
-  const entries = Array.isArray(shown) ? shown.map((x, i) => [String(i), x] as const) : Object.entries(shown as Record<string, unknown>);
+  const entries = Array.isArray(shown) ? shown.map((x, i) => [i, x] as const) : Object.entries(shown as Record<string, unknown>);
   return (
     <>
       <div className="jt-row jt-branch" style={{ paddingLeft: depth * 16 }} onClick={() => setOpen((o) => !o)}>
         <ChevronRight size={12} className={`chev ${open ? "open" : ""}`} />
-        <span className="jt-key">{name}</span>
+        <span className="jt-key">
+          <Hl text={name} q={q} />
+        </span>
         <span className="jt-meta"> {Array.isArray(shown) ? `[${entries.length}]` : `{${entries.length}}`}</span>
         {inner && (
           <span className="jt-tag" title="Stored as a string that contains JSON">
@@ -61,21 +135,42 @@ function Node({ name, v, depth, openDepth = 1 }: { name: string; v: unknown; dep
           </span>
         )}
         <CopyButton text={() => copyText(v)} title={`Copy ${name}`} className="jt-copy" size={11} />
+        {pathBtn}
       </div>
-      {open && entries.map(([k, x]) => <Node key={k} name={k} v={x} depth={depth + 1} openDepth={openDepth} />)}
+      {open && entries.map(([k, x]) => <Node key={k} name={String(k)} v={x} depth={depth + 1} openDepth={openDepth} path={[...path, k]} />)}
     </>
   );
 }
 
 /** `openDepth`: levels open on mount (1 = top level only; Infinity = everything). */
-export function JsonTree({ doc, openDepth = 1 }: { doc: Record<string, unknown> | unknown[]; openDepth?: number }) {
-  const entries = Array.isArray(doc) ? doc.map((x, i) => [String(i), x] as const) : Object.entries(doc);
+/**
+ * `search`: highlight keys and values containing it and open the branches that hold
+ * a match (applied on mount: remount the tree when it changes).
+ * `copyPath`: adds a "copy path" button to every node.
+ */
+export function JsonTree({
+  doc,
+  openDepth = 1,
+  search = "",
+  copyPath,
+}: {
+  doc: Record<string, unknown> | unknown[];
+  openDepth?: number;
+  search?: string;
+  copyPath?: (path: PathStep[], leaf: boolean) => string;
+}) {
+  const q = search.trim().toLowerCase();
+  const hits = useMemo(() => findHits(doc, q), [doc, q]);
+  const ctx = useMemo(() => ({ q, hits, copyPath }), [q, hits, copyPath]);
+  const entries = Array.isArray(doc) ? doc.map((x, i) => [i, x] as const) : Object.entries(doc);
   return (
-    <div className="jt">
-      {entries.map(([k, v]) => (
-        <Node key={k} name={k} v={v} depth={0} openDepth={openDepth} />
-      ))}
-    </div>
+    <Ctx.Provider value={ctx}>
+      <div className="jt">
+        {entries.map(([k, v]) => (
+          <Node key={k} name={String(k)} v={v} depth={0} openDepth={openDepth} path={[k]} />
+        ))}
+      </div>
+    </Ctx.Provider>
   );
 }
 

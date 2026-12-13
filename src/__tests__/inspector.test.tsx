@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Inspector } from "../grid/Inspector";
 
@@ -97,5 +97,74 @@ describe("row panel", () => {
     expect(localStorage.getItem("vaaradhi.pane.inspector")).toBe("440");
     fireEvent.keyDown(sep, { key: "ArrowLeft" });
     expect(aside.style.width).toBe("456px");
+  });
+
+  it("clipped value: offers Load full value when the caller can, a hint otherwise", async () => {
+    const clipped = "x".repeat(10_000) + "…";
+    let done!: () => void;
+    const onLoadFull = vi.fn(() => new Promise<void>((r) => (done = r)));
+    const v = render(<Inspector columns={columns} row={["70", clipped, "short"]} onClose={() => {}} onLoadFull={onLoadFull} />);
+    const btn = v.getByRole("button", { name: "Load full value" }) as HTMLButtonElement;
+    fireEvent.click(btn);
+    expect(onLoadFull).toHaveBeenCalledWith(1);
+    expect(btn.disabled).toBe(true);
+    await act(async () => done());
+    expect((v.getByRole("button", { name: "Load full value" }) as HTMLButtonElement).disabled).toBe(false);
+
+    cleanup();
+    const q = render(<Inspector columns={columns} row={["70", clipped, "short"]} onClose={() => {}} />);
+    expect(q.queryByRole("button", { name: "Load full value" })).toBeNull();
+    expect(q.getByText(/Open the table to load the whole value/)).toBeTruthy();
+  });
+
+  it("search in the sheet highlights hits, opens nested branches, counts and walks them", async () => {
+    const v = render(<Inspector columns={columns} row={row} onClose={() => {}} />);
+    fireEvent.click(v.getByLabelText("Expand detail"));
+    const input = v.getByLabelText("Search in value");
+    fireEvent.change(input, { target: { value: "1" } });
+    // Hits: the value of "v", the value of attempts[0], and the key "1" of attempts[1].
+    await waitFor(() => expect(v.getByText("1/3")).toBeTruthy());
+    const dialog = v.getByRole("dialog", { name: "detail" });
+    expect([...dialog.querySelectorAll(".jt-row")].map((r) => r.textContent)).toContain("1: 2"); // nested branch opened
+    expect(dialog.querySelectorAll("mark.jt-hit")).toHaveLength(3);
+    expect(dialog.querySelector("mark.jt-hit.current")!.textContent).toBe("1");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(v.getByText("2/3")).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(v.getByText("3/3")).toBeTruthy(); // wraps around
+  });
+
+  it("copies a node's path as SQL for the engine", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const v = render(<Inspector columns={columns} row={row} onClose={() => {}} engine="postgres" />);
+    fireEvent.click(v.getByLabelText("Expand detail"));
+    fireEvent.click(v.getByLabelText("Copy path to applicationId"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("detail->'request'->>'applicationId'"));
+  });
+
+  it("prev/next move rows, stop at the ends, keep the sheet open, and wait for unapplied edits", () => {
+    const onPrev = vi.fn();
+    const onNext = vi.fn();
+    const props = { columns, onClose: () => {}, canEdit: () => true, onEdit: () => {} };
+    const v = render(<Inspector {...props} row={row} onNext={onNext} />);
+    expect((v.getAllByLabelText("Previous row")[0] as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(v.getAllByLabelText("Next row")[0]);
+    expect(onNext).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(v.container.querySelector("aside")!, { key: "ArrowDown", altKey: true });
+    expect(onNext).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(v.getByLabelText("Expand detail"));
+    const other = ["71", '{"v": 9}', "x"];
+    v.rerender(<Inspector {...props} row={other} onPrev={onPrev} onNext={onNext} />);
+    const editor = v.getByRole("dialog", { name: "detail" }).querySelector("textarea")!;
+    expect(editor.value).toBe('{\n  "v": 9\n}');
+
+    fireEvent.change(editor, { target: { value: '{"v": 10}' } });
+    const next = v.getAllByLabelText("Next row");
+    expect(next.every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    fireEvent.keyDown(editor, { key: "ArrowUp", altKey: true });
+    expect(onPrev).not.toHaveBeenCalled();
   });
 });
