@@ -9,6 +9,7 @@ Notable changes to Vaaradhi, newest first. The format follows [Keep a Changelog]
 - **Row details panel for big values.** JSON is indented and grows to fit; **Expand** (or double-click) opens a large view with a Tree / Text toggle, expand and collapse all, Format, and a JSON check before Apply. Search finds keys and values and opens the branches that hold them; each tree node can copy its path as SQL (`detail->'request'->>'id'` in PostgreSQL, `JSON_EXTRACT` in MySQL and SQLite). Move between rows with ⌥↑ / ⌥↓ without closing the view. The panel can be resized and, on wide tables, filtered by column name.
 - **Load full value:** cells cut at 10 KB show a notice; in a table tab, **Load full value** reads the whole value by primary key, and it can then be viewed and edited in full.
 - **Exact row count:** an estimated total in the table footer is a button that counts the rows exactly.
+- **Follow foreign keys** (PostgreSQL, MySQL, SQLite): right-click a foreign key cell to open the referenced row in its table, or any cell to list the rows in other tables that reference this one. The target tab opens filtered to the key; an open tab with unsaved changes is left alone and a second tab opens. Foreign key cells are underlined.
 
 ### Changed
 

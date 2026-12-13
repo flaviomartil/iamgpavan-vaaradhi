@@ -1,4 +1,5 @@
 import type { SessionClient } from "../session";
+import { invalidateEdges } from "./fkCache";
 import type { SchemaTable } from "./SqlEditor";
 
 // One `completions` fetch per session, shared by query tabs (autocomplete) and quick-open.
@@ -43,4 +44,5 @@ export function searchPathFor(client: SessionClient): Promise<string[]> {
 export function invalidateSchema(client: SessionClient) {
   cache.delete(client);
   schemas.delete(client);
+  invalidateEdges(client);
 }

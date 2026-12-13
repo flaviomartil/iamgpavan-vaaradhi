@@ -1268,6 +1268,8 @@ tr:hover .rx-copy, .rx-copy:focus-visible { opacity: 1; }
 .kv-card .grid td + td, .kv-card .grid th + th { border-left: 1px solid var(--line); }
 .kv-card .grid tbody tr:last-child td { border-bottom: 0; }
 .kv-card .grid tr.vpad td { padding: 0; border: 0; }
+/* Foreign key cells: right-click to open the referenced row. */
+.dg-cell.fk { text-decoration: underline dotted color-mix(in srgb, var(--accent) 60%, transparent); text-underline-offset: 3px; }
 .kv-card .grid .rownum { background: transparent; }
 .kv-card .grid td.rx-act, .kv-card .grid th.rx-act { border-left: 0; }
 .kv-empty { text-align: center; padding: 18px !important; }
