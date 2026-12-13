@@ -4,6 +4,27 @@ Notable changes to Vaaradhi, newest first. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+### Added
+
+- **Row details panel for big values.** JSON is indented and grows to fit; **Expand** (or double-click) opens a large view with a Tree / Text toggle, expand and collapse all, Format, and a JSON check before Apply. Search finds keys and values and opens the branches that hold them; each tree node can copy its path as SQL (`detail->'request'->>'id'` in PostgreSQL, `JSON_EXTRACT` in MySQL and SQLite). Move between rows with ⌥↑ / ⌥↓ without closing the view. The panel can be resized and, on wide tables, filtered by column name.
+- **Load full value:** cells cut at 10 KB show a notice; in a table tab, **Load full value** reads the whole value by primary key, and it can then be viewed and edited in full.
+- **Exact row count:** an estimated total in the table footer is a button that counts the rows exactly.
+
+### Changed
+
+- **Faster with big values:** Redis hashes, sets, sorted sets and lists over 300 rows render only the rows in view; the JSON tree shows 500 children per branch with **Show more**; a JSON field is parsed once per row.
+- **MongoDB** totals for an unfiltered collection come from the collection's metadata instead of counting every document. **SQLite** stops counting a table page's rows after 3 seconds, as PostgreSQL and MySQL already did.
+- **Tab labels** keep the table name readable when many tabs are open; the database name gives way first.
+
+### Fixed
+
+- **Next page no longer disappears when a table's row estimate is out of date.** An estimate never hides Next or shows a total below the rows on screen, and the last page shows the exact total.
+- **Row details:** the expanded value in a query result no longer closes when moving to the next row.
+
+### Security
+
+- **Dependencies:** serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659), p521 0.14.1 (RUSTSEC-2026-0662) and serde 1.0.230 (1.0.229 was yanked).
+
 ## [0.1.0-beta.9] - 2026-12-06
 
 The first public release, and the first with Windows and Linux builds. It replaces

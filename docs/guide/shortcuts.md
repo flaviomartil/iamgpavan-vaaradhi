@@ -42,6 +42,8 @@ Press **⌘/** in the app for this list. On Windows and Linux, ⌘ is **Ctrl**, 
 | ⇧↵ | New line while editing |
 | ⌘C | Copy cell or row |
 | ⌘I | Row details |
+| ⌥↑ / ⌥↓ | Previous / next row in row details |
+| ⌘F | Filter fields in row details; search in an expanded value |
 | ⌘S | Save staged changes |
 | ⌘R | Refresh table |
 | ⌫ | Delete row (staged) |
