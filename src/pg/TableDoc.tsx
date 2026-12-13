@@ -1,7 +1,8 @@
 import { WriteLock, GridSkeleton } from "../ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileUp, Loader2, PanelRight, Plus, RefreshCw, Rows3, TableProperties } from "lucide-react";
-import { asApiError } from "../api";
+import { asApiError, type ResultSet } from "../api";
+import { fetchFullValue } from "../grid/fullValue";
 import type { MenuItem } from "../ContextMenu";
 import {
   addInsert, changeCount, dropInsert, EMPTY_STAGED, isBinaryType, looksClipped, previewSql, stageInsertValue, stageUpdate, toEdits, toggleDelete,
@@ -71,6 +72,8 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
   /** Primary-key columns; undefined until known. */
   const [pk, setPk] = useState<string[]>();
   const [staged, setStaged] = useState<Staged>(EMPTY_STAGED);
+  /** Whole values read back for clipped cells, by `${row}:${col}` of the loaded page. */
+  const [full, setFull] = useState<Record<string, Cell>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const [showRow, setShowRow] = useInspectorPref();
@@ -89,6 +92,7 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
       const r = await client.call<Rows>({ op: "tableRows", schema, table, ...filters, sort, limit, offset });
       setData(r);
       setColumns(r.columns);
+      setFull({});
       setSelected(undefined);
       // Staged changes point at row positions of the old page.
       setStaged(EMPTY_STAGED);
@@ -144,25 +148,37 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
   const viewRows = useMemo<Cell[][]>(() => {
     if (!data) return [];
     const inserted = staged.inserts.map((ins) => names.map((n) => (n in ins ? ins[n] : null)));
-    const loaded = data.rows.map((r, i) => {
+    const loaded = data.rows.map((r0, i) => {
+      const r = r0.some((_, j) => `${i}:${j}` in full) ? r0.map((v, j) => (`${i}:${j}` in full ? full[`${i}:${j}`] : v)) : r0;
       const u = staged.updates[i];
       return u ? r.map((v, j) => (names[j] in u ? u[names[j]] : v)) : r;
     });
     return [...inserted, ...loaded];
-  }, [data, staged, names]);
+  }, [data, staged, names, full]);
   /** Grid row → staged insert index, or loaded row index. */
   const at = (r: number) => (r < nIns ? { ins: r } : { row: r - nIns });
   const pkClipped = (row: number) => pk!.some((k) => looksClipped(data!.rows[row][names.indexOf(k)]));
+  /** A loaded cell as read, with its whole value once fetched. */
+  const loadedCell = (row: number, c: number): Cell => (`${row}:${c}` in full ? full[`${row}:${c}`] : data!.rows[row][c]);
+  /** Read the whole of a clipped cell of the selected row, by primary key. */
+  const loadFull = async (r: number, c: number) => {
+    const row = at(r).row!;
+    const key = Object.fromEntries(pk!.map((k) => [k, data!.rows[row][names.indexOf(k)]]));
+    const run = (text: string, params: { name: string; value: string | null }[]) => client.call<ResultSet>({ op: "query", text, params });
+    const v = await fetchFullValue(run, client.engine, schema, table, names[c], key);
+    setFull((f) => ({ ...f, [`${row}:${c}`]: v }));
+  };
+  const canLoadFull = (r: number) => !!data && !!pk?.length && at(r).row != null && !pkClipped(at(r).row!);
 
   const canEdit = (r: number, c: number) => {
     if (!editable || isBinaryType(data!.columns[c].type)) return false;
     const p = at(r);
     if (p.ins != null) return true;
-    return !staged.deletes.includes(p.row!) && !looksClipped(data!.rows[p.row!][c]) && !pkClipped(p.row!);
+    return !staged.deletes.includes(p.row!) && !looksClipped(loadedCell(p.row!, c)) && !pkClipped(p.row!);
   };
   const onEdit = (r: number, c: number, value: Cell) => {
     const p = at(r);
-    setStaged((s) => (p.ins != null ? stageInsertValue(s, p.ins, names[c], value) : stageUpdate(s, p.row!, names[c], value, data!.rows[p.row!][c])));
+    setStaged((s) => (p.ins != null ? stageInsertValue(s, p.ins, names[c], value) : stageUpdate(s, p.row!, names[c], value, loadedCell(p.row!, c))));
   };
   const deleteRow = (r: number) => {
     if (!editable) return;
@@ -362,6 +378,10 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                 onClose={() => setShowRow(false)}
                 canEdit={editable && selected != null ? (c) => canEdit(selected, c) : undefined}
                 onEdit={(c, v) => selected != null && onEdit(selected, c, v)}
+                engine={client.engine}
+                onLoadFull={selected != null && canLoadFull(selected) ? (c) => loadFull(selected, c) : undefined}
+                onPrev={selected != null && selected > 0 ? () => setSelected(selected - 1) : undefined}
+                onNext={selected != null && selected < viewRows.length - 1 ? () => setSelected(selected + 1) : undefined}
               />
             )}
           </div>

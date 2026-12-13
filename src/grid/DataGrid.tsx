@@ -232,6 +232,11 @@ export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selecte
     estimateSize: () => ROW_H,
     overscan: 12,
   });
+  // A selection made outside the grid (the row panel's prev/next) scrolls into view.
+  useEffect(() => {
+    if (selected != null && selected < rows.length) virt.scrollToIndex?.(selected, { align: "auto" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
 
   const clickHeader = (e: MouseEvent, name: string) => {
     if (!onSort) return;

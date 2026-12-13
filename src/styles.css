@@ -768,6 +768,8 @@ select { appearance: none; padding-right: 28px; background-image: linear-gradien
 .edit-bar .err { color: var(--danger); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .field-edit { display: flex; align-items: flex-start; gap: 6px; }
 .field-edit textarea { flex: 1; min-width: 0; resize: vertical; padding: 5px 7px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: 12px/1.5 var(--font-mono); }
+.field-edit textarea { max-height: 220px; overflow-y: auto; }
+.field-edit textarea.json { max-height: 420px; white-space: pre; overflow-x: auto; }
 .field-edit textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .edit-lock { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 .dg:focus { outline: none; }
@@ -789,14 +791,37 @@ select { appearance: none; padding-right: 28px; background-image: linear-gradien
 .dg-empty { position: absolute; top: 60px; left: 0; right: 0; text-align: center; color: var(--muted); font-family: "Inter Variable", system-ui; }
 
 /* Inspector */
-.inspector { width: 340px; flex-shrink: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg-subtle); min-height: 0; }
+.inspector { position: relative; width: 340px; flex-shrink: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--bg-subtle); min-height: 0; }
 .inspector-head { display: flex; align-items: center; gap: 6px; height: 36px; flex-shrink: 0; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); }
 .inspector-body { flex: 1; overflow-y: auto; padding: 8px 0; }
+.inspector-filter { display: flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line); }
+.inspector-filter input { all: unset; flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--text); }
+.inspector-filter input::placeholder { color: var(--text-2); }
+.field-view-size { font: 11px var(--font-mono); color: var(--accent); }
 .field-view { padding: 6px 14px 8px; }
 .field-view + .field-view { border-top: 1px solid var(--line); }
 .field-view-head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
 .field-view-name { font-size: var(--fs-sm); font-weight: 600; }
 .field-view-type { font: 10.5px var(--font-mono); color: var(--muted); }
+.field-sheet { width: min(960px, 100%); height: calc(100vh - 80px); }
+.field-sheet .sheet-head { align-items: center; gap: 6px; }
+.field-sheet .sheet-body { flex: 1; min-height: 0; }
+.field-sheet textarea, .field-sheet-value {
+  flex: 1; min-height: 0; margin: 0; padding: 10px 12px; resize: none; overflow: auto; white-space: pre; user-select: text;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--text); font: 12.5px/1.55 var(--font-mono);
+}
+.field-sheet .sheet-head { flex-wrap: wrap; }
+.field-sheet-title { min-width: 0; }
+.field-sheet-search { display: flex; align-items: center; gap: 6px; margin-left: 12px; padding: 0 8px; height: 28px; min-width: 220px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-subtle); }
+.field-sheet-search:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+.field-sheet-search input { all: unset; flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--text); }
+mark.jt-hit { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 2px; }
+mark.jt-hit.current { background: var(--accent); color: var(--bg); }
+.clip-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; padding: 4px 8px; border-radius: var(--radius-sm); background: var(--bg-hover); color: var(--text-2); }
+.clip-notice .btn { height: 22px; }
+.clip-error { color: var(--danger); }
+.field-sheet-tree { flex: 1; min-height: 0; overflow: auto; padding: 6px 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-subtle); }
+.field-sheet textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .field-view-value { margin: 2px 0 0; font: 12px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word; user-select: text; max-height: 260px; overflow: auto; }
 .field-view-null { color: var(--muted); font-style: italic; font-size: var(--fs-sm); }
 
