@@ -36,3 +36,25 @@ describe("JSON stored as text", () => {
     expect(writeText).toHaveBeenCalledWith(raw);
   });
 });
+
+describe("big branches", () => {
+  const big = Array.from({ length: 1200 }, (_, i) => ({ n: i, tag: i === 900 ? "needle" : "hay" }));
+  const rows = (c: HTMLElement) => c.querySelectorAll(".jt-row:not(.jt-more)").length;
+
+  it("render the first 500 children, then a Show more row", () => {
+    const v = render(<JsonTree doc={big} openDepth={0} />);
+    expect(rows(v.container)).toBe(500);
+    fireEvent.click(v.getByRole("button", { name: "Show 500 more (700 left)" }));
+    expect(rows(v.container)).toBe(1000);
+    fireEvent.click(v.getByRole("button", { name: "Show 200 more (200 left)" }));
+    expect(rows(v.container)).toBe(1200);
+    expect(v.queryByRole("button", { name: /Show \d+ more/ })).toBeNull();
+  });
+
+  it("while searching, a hit past the limit is shown without clicking Show more", () => {
+    const v = render(<JsonTree doc={big} search="needle" />);
+    const texts = [...v.container.querySelectorAll(".jt-row")].map((r) => r.textContent);
+    expect(texts).toContain('tag: "needle"');
+    expect(v.container.querySelectorAll("mark.jt-hit")).toHaveLength(1);
+  });
+});

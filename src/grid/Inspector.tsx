@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Loader2, Maximize2, Search, X } from "lucide-react";
 import { CopyButton } from "../CopyButton";
-import { Hl, JsonTree } from "../mongo/JsonTree";
+import { countNodes, Hl, JsonTree } from "../mongo/JsonTree";
 import { looksClipped } from "./edits";
 import { jsonPathSql, type PathStep } from "./jsonPath";
 import { PANES, usePaneWidth } from "../pane";
@@ -25,20 +25,30 @@ const isJson = (type?: string) => !!type && /json/i.test(type);
 /** Values worth opening in the large view: JSON, or text too long for the panel. */
 const isBig = (v: string | null, type?: string) => v != null && (isJson(type) || v.length > 200 || v.includes("\n"));
 
-/** "{12 keys}" / "[40]" for a JSON object or array, so the panel says what is inside before expanding. */
-function jsonSize(v: string | null, type?: string): string | null {
-  if (v == null || !isJson(type)) return null;
+/** What the panel shows for one field, from a single parse of its value. */
+interface Described {
+  /** Indented JSON, or the value as-is; null for NULL. */
+  shown: string | null;
+  big: boolean;
+  /** "{12 keys}" / "[40]" for JSON objects and arrays. */
+  size: string | null;
+}
+function describe(v: string | null, type?: string): Described {
+  if (v == null) return { shown: null, big: false, size: null };
+  const big = isBig(v, type);
+  if (!isJson(type)) return { shown: v, big, size: null };
   try {
     const p: unknown = JSON.parse(v);
-    if (Array.isArray(p)) return `[${p.length}]`;
-    if (p !== null && typeof p === "object") {
+    let size: string | null = null;
+    if (Array.isArray(p)) size = `[${p.length}]`;
+    else if (p !== null && typeof p === "object") {
       const n = Object.keys(p).length;
-      return `{${n} key${n === 1 ? "" : "s"}}`;
+      size = `{${n} key${n === 1 ? "" : "s"}}`;
     }
+    return { shown: JSON.stringify(p, null, 2), big, size };
   } catch {
-    /* not valid JSON */
+    return { shown: v, big, size: null };
   }
-  return null;
 }
 
 /** Parsed object or array for the tree view, else undefined. */
@@ -64,7 +74,7 @@ function loadView(): SheetView | null {
 
 /** Text editor for one field; commits on blur when the text changed. JSON is shown indented. */
 function FieldEditor({ value, type, onCommit, label }: { value: string | null; type?: string; onCommit: (v: string | null) => void; label: string }) {
-  const shown = pretty(value, type) ?? "";
+  const shown = useMemo(() => pretty(value, type) ?? "", [value, type]);
   const [text, setText] = useState(shown);
   const [dirty, setDirty] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -142,6 +152,19 @@ function NavButtons({ nav }: { nav: Nav }) {
   );
 }
 
+/** Above this many nodes, "Expand all" opens `HUGE_DEPTH` levels instead of all. */
+const HUGE_NODES = 20_000;
+const HUGE_DEPTH = 3;
+/** Search highlights drawn in the text view. */
+const MAX_MARKS = 1000;
+/** Case-insensitive occurrences of `q` (already lower case) in `text`, counting no further than one past MAX_MARKS. */
+function countIn(text: string, q: string): number {
+  const low = text.toLowerCase();
+  let n = 0;
+  for (let i = low.indexOf(q); i >= 0 && n <= MAX_MARKS; i = low.indexOf(q, i + q.length)) n++;
+  return n;
+}
+
 /** One field in a large sheet, for JSON and long text the side panel is too narrow for. */
 function FieldSheet({
   name,
@@ -165,7 +188,7 @@ function FieldSheet({
   onCommit?: (v: string | null) => void;
   onClose: () => void;
 }) {
-  const shown = pretty(value, type) ?? "";
+  const shown = useMemo(() => pretty(value, type) ?? "", [value, type]);
   const [text, setText] = useState(shown);
   const [error, setError] = useState<string | null>(null);
   // A new row (or a loaded full value) replaces the text.
@@ -187,8 +210,10 @@ function FieldSheet({
       /* only a convenience */
     }
   };
-  // Remount the tree to apply expand/collapse all.
+  // Remount the tree to apply expand/collapse all. A huge value opens a few levels only.
   const [depth, setDepth] = useState({ n: 1, gen: 0 });
+  const huge = useMemo(() => tree !== undefined && countNodes(tree, HUGE_NODES + 1) > HUGE_NODES, [tree]);
+  const expandAll = () => setDepth((d) => ({ n: huge ? HUGE_DEPTH : Infinity, gen: d.gen + 1 }));
   const showTree = view === "tree" && tree !== undefined;
 
   // Search: debounced, highlights in both views; Enter / Shift+Enter walk the hits.
@@ -218,6 +243,7 @@ function FieldSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, showTree, text, depth.gen]);
 
+  const textHits = useMemo(() => (q && !showTree ? countIn(text, q) : 0), [q, showTree, text]);
   const copyPath = useCallback((path: PathStep[], leaf: boolean) => jsonPathSql(engine ?? "", name, path, leaf), [engine, name]);
 
   const save = () => {
@@ -271,13 +297,17 @@ function FieldSheet({
                 else if (e.key === "Escape" && search) (e.stopPropagation(), setSearch(""));
               }}
             />
-            {q && <span className="muted small" aria-live="polite">{hits.n ? `${hits.at + 1}/${hits.n}` : "0"}</span>}
+            {q && (
+              <span className="muted small" aria-live="polite">
+                {hits.n ? `${hits.at + 1}/${hits.n}${textHits > hits.n ? "+" : ""}` : "0"}
+              </span>
+            )}
           </div>
           <span className="spacer" />
           <NavButtons nav={nav} />
           {showTree && (
             <>
-              <button className="icon-btn sm" onClick={() => setDepth((d) => ({ n: Infinity, gen: d.gen + 1 }))} aria-label="Expand all" title="Expand all">
+              <button className="icon-btn sm" onClick={expandAll} aria-label="Expand all" title="Expand all">
                 <ChevronsUpDown size={13} />
               </button>
               <button className="icon-btn sm" onClick={() => setDepth((d) => ({ n: 1, gen: d.gen + 1 }))} aria-label="Collapse all" title="Collapse all">
@@ -302,6 +332,9 @@ function FieldSheet({
         </div>
         <div className="sheet-body" ref={bodyRef}>
           {load && <ClipNotice load={load} />}
+          {showTree && huge && depth.n === HUGE_DEPTH && (
+            <div className="muted small">Large value: opened {HUGE_DEPTH} levels. Open deeper branches one at a time.</div>
+          )}
           {showTree ? (
             <div className="field-sheet-tree">
               <JsonTree key={`${depth.gen}|${q}`} doc={tree} openDepth={depth.n} search={q} copyPath={copyPath} />
@@ -316,7 +349,7 @@ function FieldSheet({
             />
           ) : (
             <pre className="field-sheet-value">
-              <Hl text={text} q={q} />
+              <Hl text={text} q={q} limit={MAX_MARKS} />
             </pre>
           )}
           {onCommit && q && !showTree && <div className="muted small">Clear the search to edit.</div>}
@@ -395,6 +428,8 @@ export function Inspector({ columns, row, onClose, canEdit, onEdit, engine, onLo
   // Per-field "load full value" state, for the current row.
   const [loads, setLoads] = useState<Record<number, { busy: boolean; error?: string }>>({});
   useEffect(() => setLoads({}), [row]);
+  // Parse each field once per row, not on every render (the field filter re-renders per keystroke).
+  const described = useMemo(() => (row ? columns.map((c, i) => describe(row[i], c.type)) : []), [columns, row]);
   const loadFor = (i: number) => {
     if (!row || !looksClipped(row[i])) return null;
     if (!onLoadFull) return undefined;
@@ -478,9 +513,7 @@ export function Inspector({ columns, row, onClose, canEdit, onEdit, engine, onLo
       <div className="inspector-body">
         {shownCols.length === 0 && <div className="inspector-empty muted">No field matches “{filter.trim()}”.</div>}
         {shownCols.map(([c, i]) => {
-          const v = pretty(row[i], c.type);
-          const big = isBig(row[i], c.type);
-          const size = jsonSize(row[i], c.type);
+          const { shown: v, big, size } = described[i];
           return (
             <div key={c.name + i} className="field-view">
               <div className="field-view-head" onDoubleClick={big ? () => setExpanded(i) : undefined}>

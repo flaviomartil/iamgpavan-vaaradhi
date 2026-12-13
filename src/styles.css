@@ -1009,6 +1009,8 @@ mark.jt-hit.current { background: var(--accent); color: var(--bg); }
 /* Block rows with inline parts: copying gives "key: value" lines. */
 .jt-row { display: block; padding-right: 8px; border-radius: var(--radius-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .jt-row:hover { background: var(--bg-hover); }
+.jt-more:hover { background: none; }
+.jt-more .btn { height: 22px; }
 .jt-row .chev { display: inline-block; vertical-align: -2px; margin-right: 4px; }
 .tree-card { padding: 0; white-space: normal; background: var(--bg); flex-shrink: 0; }
 .tree-card > .jt { padding: 4px 8px 8px; }
@@ -1261,6 +1263,7 @@ tr:hover .rx-copy, .rx-copy:focus-visible { opacity: 1; }
 .kv-card .grid td { border-right: 0; padding: 7px 12px; }
 .kv-card .grid td + td, .kv-card .grid th + th { border-left: 1px solid var(--line); }
 .kv-card .grid tbody tr:last-child td { border-bottom: 0; }
+.kv-card .grid tr.vpad td { padding: 0; border: 0; }
 .kv-card .grid .rownum { background: transparent; }
 .kv-card .grid td.rx-act, .kv-card .grid th.rx-act { border-left: 0; }
 .kv-empty { text-align: center; padding: 18px !important; }
