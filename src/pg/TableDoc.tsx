@@ -19,6 +19,8 @@ import { useConfirm } from "../useConfirm";
 import { Kbd } from "../ui";
 import { DataGrid, type ColumnWidths, type GridColumn, type SortKey } from "../grid/DataGrid";
 import { useDraft } from "../useDraft";
+import { ColumnPicker } from "../grid/ColumnPicker";
+import { arrange, DEFAULT_LAYOUT, isDefault, toggle, type ColumnLayout } from "../grid/columnLayout";
 import { Inspector, useInspectorPref } from "../grid/Inspector";
 import type { SessionClient } from "../session";
 import { FilterBar, type AppliedFilters } from "./FilterBar";
@@ -75,6 +77,7 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
   const [mode, setMode] = useState<"data" | "structure">(state?.mode ?? "data");
   // Column widths survive tab switches and remounts (memory only, like drafts).
   const [widths, setWidths] = useDraft<ColumnWidths>(client, `grid:${schema}.${table}`, {});
+  const [layout, setLayout] = useDraft<ColumnLayout>(client, `cols:${schema}.${table}`, DEFAULT_LAYOUT);
   const [data, setData] = useState<Rows>();
   const [columns, setColumns] = useState<GridColumn[]>(state?.columns ?? []);
   const [error, setError] = useState<string>();
@@ -189,6 +192,12 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
     });
     return [...inserted, ...loaded];
   }, [data, staged, names, full]);
+  // Hidden / reordered columns: the grid shows `shown`; callbacks map back to table columns.
+  const shown = useMemo(() => arrange(names, layout), [names, layout]);
+  const identity = isDefault(names, shown);
+  const gridColumns = useMemo(() => (!data ? [] : identity ? data.columns : shown.map((i) => data.columns[i])), [data, shown, identity]);
+  const gridRows = useMemo(() => (identity ? viewRows : viewRows.map((r) => shown.map((i) => r[i]))), [viewRows, shown, identity]);
+  const real = (c: number) => shown[c];
   /** Grid row → staged insert index, or loaded row index. */
   const at = (r: number) => (r < nIns ? { ins: r } : { row: r - nIns });
   const pkClipped = (row: number) => pk!.some((k) => looksClipped(data!.rows[row][names.indexOf(k)]));
@@ -367,6 +376,7 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                     <FileUp size={14} />
                   </button>
                 )}
+                {data && <ColumnPicker names={names} layout={layout} onChange={setLayout} />}
                 <ExportAllButton
                   x={exporter}
                   formats={exportFormats(client)}
@@ -397,8 +407,8 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                 )
               ) : data ? (
                 <DataGrid
-                  columns={data.columns}
-                  rows={viewRows}
+                  columns={gridColumns}
+                  rows={gridRows}
                   offset={offset}
                   sort={sort}
                   onSort={(s) =>
@@ -412,11 +422,13 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                   exportName={`${schema}.${table}`}
                   widths={widths}
                   onWidths={setWidths}
-                  canEdit={editable ? canEdit : undefined}
-                  onEdit={onEdit}
+                  canEdit={editable ? (r, c) => canEdit(r, real(c)) : undefined}
+                  onEdit={(r, c, v) => onEdit(r, real(c), v)}
                   onDeleteRow={editable ? deleteRow : undefined}
-                  cellMenu={cellMenu}
-                  cellClass={(r, c) => {
+                  cellMenu={(r, c) => cellMenu(r, real(c))}
+                  headerItems={(c) => [{ label: "Hide column", disabled: shown.length === 1, onSelect: () => setLayout((l) => toggle(l, names[real(c)], false)) }]}
+                  cellClass={(r, gc) => {
+                    const c = real(gc);
                     const p = at(r);
                     if (p.ins != null) return names[c] in staged.inserts[p.ins] ? undefined : "default";
                     if (staged.updates[p.row!]?.[names[c]] !== undefined) return "edited";
