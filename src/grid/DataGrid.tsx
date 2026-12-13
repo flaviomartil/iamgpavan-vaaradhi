@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { columnKind, columnWidth, inferKind, MAX_COL, MIN_COL, shortType } from "./columns";
 import { api, asApiError } from "../api";
 import { ContextMenu, type MenuItem } from "../ContextMenu";
-import { copyText, toCsv, toJson, toMarkdown, toTsv } from "./copy";
+import { copyText, toCsv, toJson, toMarkdown, toSqlInsert, toTsv } from "./copy";
 import { mod } from "../platform";
 
 export interface GridColumn {
@@ -37,6 +37,8 @@ interface Props {
   onDeleteRow?: (row: number) => void;
   /** Extra classes for staged state (edited cells, deleted or new rows). */
   cellClass?: (row: number, col: number) => string | undefined;
+  /** The table "Copy as SQL INSERT" names (SQL results); without it the items are hidden. */
+  insertTarget?: { engine: string; table: string[] };
   /** Extra header menu items (after Fit / Reset widths). */
   headerItems?: (col: number) => MenuItem[];
   rowClass?: (row: number) => string | undefined;
@@ -62,7 +64,7 @@ interface Editing {
 const ROW_H = 28;
 
 /** Virtualised, sortable, resizable grid. Renders only visible rows. */
-export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selected, onSelect, exportName = "results", cellMenu, canEdit, onEdit, onDeleteRow, cellClass, rowClass, rowLabel, onRowNumberClick, widths: shared, onWidths, headerItems }: Props) {
+export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selected, onSelect, exportName = "results", cellMenu, canEdit, onEdit, onDeleteRow, cellClass, rowClass, rowLabel, onRowNumberClick, widths: shared, onWidths, headerItems, insertTarget }: Props) {
   const [editing, setEditing] = useState<Editing>();
   const startEdit = (row: number, col: number, initial?: string) => {
     if (!canEdit?.(row, col)) return false;
@@ -116,6 +118,8 @@ export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selecte
       (e) => onNotice(asApiError(e).message, true),
     );
   };
+  // The table's own column names (not the de-duplicated display keys).
+  const insert = (rs: (string | null)[][]) => toSqlInsert(insertTarget!.engine, insertTarget!.table, columns.map((c) => c.name), rs);
   const plural = (n: number) => `${n.toLocaleString()} row${n === 1 ? "" : "s"}`;
 
   const menuItems = (row: number, col: number): MenuItem[] => [
@@ -126,6 +130,12 @@ export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selecte
     { label: "Copy all as CSV", onSelect: () => copy(toCsv(names, rows), plural(rows.length)) },
     { label: "Copy all as JSON", onSelect: () => copy(toJson(names, rows), plural(rows.length)) },
     { label: "Copy all as Markdown", onSelect: () => copy(toMarkdown(names, rows), plural(rows.length)) },
+    ...(insertTarget
+      ? [
+          { label: "Copy row as SQL INSERT", onSelect: () => copy(insert([rows[row]]), "row as INSERT") },
+          { label: "Copy all as SQL INSERT", onSelect: () => copy(insert(rows), plural(rows.length)) },
+        ]
+      : []),
     { label: "Export CSV to Downloads", onSelect: () => save("csv") },
     { label: "Export JSON to Downloads", onSelect: () => save("json") },
     ...(cellMenu?.(row, col) ?? []),

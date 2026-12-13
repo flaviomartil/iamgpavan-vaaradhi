@@ -17,7 +17,7 @@ use crate::error::{AppError, AppResult};
 use crate::history::{self, Entry, NewEntry, Saved};
 use crate::probe::{self, ProbeResult};
 use crate::profiles::{Engine, Environment, Profile, ProfileStore};
-use crate::row_writer::{self, Format, Progress, RowWriter, Sink};
+use crate::row_writer::{self, Format, InsertTarget, Progress, RowWriter, Sink};
 use crate::secrets::{self, SecretKind, SecretsInput};
 use crate::session::{self, Op, Request, SessionTx};
 use crate::tunnel::{self, SshSecrets, Tunnel};
@@ -716,10 +716,15 @@ pub async fn export_rows(
     op: Op,
     format: Format,
     name: String,
+    insert: Option<InsertTarget>,
     on_progress: tauri::ipc::Channel<Progress>,
 ) -> AppResult<Exported> {
     if !op.is_export() {
         return Err(AppError::Invalid("not an export"));
+    }
+    // Checked before the file exists, so a refused export leaves nothing behind.
+    if format == Format::Sql && insert.as_ref().is_none_or(|t| t.table.is_empty()) {
+        return Err(AppError::Invalid("a SQL export needs a table name"));
     }
     let prod = lock(&state.sessions)?
         .get(&session_id)
@@ -737,6 +742,7 @@ pub async fn export_rows(
         &format!("{stem}.{}", format.extension()),
     )?;
     let sink = RowWriter::new(Box::new(file), format)
+        .insert_into(insert)?
         .on_progress(move |p| {
             let _ = on_progress.send(p);
         })

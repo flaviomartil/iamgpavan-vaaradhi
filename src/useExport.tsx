@@ -11,11 +11,13 @@ export type ExportState =
   | { kind: "done"; result: Exported }
   | { kind: "error"; message: string };
 
-/** Formats an engine can stream whole results to: rows as CSV or JSON, documents as JSON. */
+/** Formats an engine can stream whole results to: rows as CSV, JSON, SQL INSERT or Markdown; documents as JSON. */
 export function exportFormats(client: SessionClient): ExportFormat[] {
   const model = ENGINES[client.engine]?.model;
-  return model === "sql" ? ["csv", "json"] : model === "document" ? ["json"] : [];
+  return model === "sql" ? ["csv", "json", "sql", "markdown"] : model === "document" ? ["json"] : [];
 }
+
+export const FORMAT_LABEL: Record<ExportFormat, string> = { csv: "CSV", json: "JSON", sql: "SQL INSERT", markdown: "Markdown" };
 
 const size = (b: number) => (b < 1024 ? `${b} B` : b < 1 << 20 ? `${(b / 1024).toFixed(0)} KB` : `${(b / (1 << 20)).toFixed(1)} MB`);
 
@@ -36,13 +38,15 @@ export function useExport(client: SessionClient) {
   }, []);
   const set = (s: ExportState) => live.current && setState(s);
 
-  const start = async (op: ExportOp, format: ExportFormat, name: string) => {
+  /** `insertInto`: the table name parts SQL INSERT statements use. */
+  const start = async (op: ExportOp, format: ExportFormat, name: string, insertInto?: string[]) => {
     if (state.kind === "running") return;
     set({ kind: "running", progress: { rows: 0, bytes: 0, truncated: false } });
     const run = () => {
       const channel = new Channel<ExportProgress>();
       channel.onmessage = (progress) => set({ kind: "running", progress });
-      return api.exportRows(client.info.sessionId, op, format, name, channel);
+      const insert = format === "sql" ? { engine: client.engine, table: insertInto?.length ? insertInto : ["query_result"] } : undefined;
+      return api.exportRows(client.info.sessionId, op, format, name, channel, insert);
     };
     try {
       let result: Exported;
@@ -130,13 +134,13 @@ export function ExportAllButton({
         aria-expanded={formats.length > 1 ? open : undefined}
       >
         <Download size={12} /> {label}
-        {formats.length === 1 ? ` (${formats[0].toUpperCase()})` : "…"}
+        {formats.length === 1 ? ` (${FORMAT_LABEL[formats[0]]})` : "…"}
       </button>
       {open && (
         <span className="export-menu" role="menu">
           {formats.map((f) => (
             <button key={f} role="menuitem" onClick={() => pick(f)}>
-              {f.toUpperCase()}
+              {FORMAT_LABEL[f]}
             </button>
           ))}
         </span>
