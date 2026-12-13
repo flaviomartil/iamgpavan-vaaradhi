@@ -51,6 +51,25 @@ const SUFFIX: Option<&str> = None;
 /// One download at a time.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
+/// Holds [`BUSY`]; released on drop, on every return path (and if the task is dropped).
+struct Busy;
+
+impl Busy {
+    fn take() -> AppResult<Self> {
+        if BUSY.swap(true, Ordering::SeqCst) {
+            Err(AppError::Invalid("an update is already downloading"))
+        } else {
+            Ok(Busy)
+        }
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY.store(false, Ordering::SeqCst);
+    }
+}
+
 #[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadProgress {
@@ -355,12 +374,8 @@ pub async fn download(
             "update this copy with its package manager",
         ));
     }
-    if BUSY.swap(true, Ordering::SeqCst) {
-        return Err(AppError::Invalid("an update is already downloading"));
-    }
-    let res = fetch_installer(version, &crate::export::downloads_dir()?, &mut progress).await;
-    BUSY.store(false, Ordering::SeqCst);
-    let path = res?;
+    let _busy = Busy::take()?;
+    let path = fetch_installer(version, &crate::export::downloads_dir()?, &mut progress).await?;
     let opened = open(&path).is_ok();
     Ok(Downloaded {
         path: path.display().to_string(),
@@ -433,6 +448,20 @@ zz  Vaaradhi_0.2.0_amd64.AppImage
         assert_eq!(pick_asset(SUMS, "_x64-setup.exe").unwrap().1[31], 0xcd);
         // A bad hash or a path in the name is never picked.
         assert_eq!(pick_asset(SUMS, "_amd64.AppImage"), None);
+    }
+
+    #[test]
+    fn busy_is_released_on_every_path() {
+        let held = Busy::take().unwrap();
+        assert!(Busy::take().is_err());
+        drop(held);
+        // An early return (`?`) drops the guard too.
+        let fail = || -> AppResult<()> {
+            let _b = Busy::take()?;
+            Err(AppError::Invalid("no Downloads folder"))
+        };
+        assert!(fail().is_err());
+        assert!(Busy::take().is_ok());
     }
 
     #[test]
