@@ -450,6 +450,8 @@ const STREAM_PAGE: usize = 200;
 /// One page of a collection key, from `cursor` (None = the start). Returns the items
 /// in the same shape as `get_key`'s value and the cursor of the next page, if any:
 /// a SCAN cursor (hash, set), an offset (list, zset) or the last entry id (stream).
+/// A hash or set can end with an empty page (SCAN may return a non-zero cursor
+/// after its last element); an empty page never has a next cursor.
 /// Read-only commands only.
 pub async fn page(
     c: &mut Conn,
@@ -1195,14 +1197,18 @@ mod paging_live_tests {
     }
 
     /// Follow `next` until the end; returns every item.
+    ///
+    /// The last page may be empty: HSCAN / SSCAN can return a non-zero cursor after
+    /// the final element, and only the next call (no items, cursor 0) ends the scan.
+    /// An empty page that still points at another one would be a bug.
     async fn all(c: &mut Conn, key: &str, kind: &str) -> Vec<serde_json::Value> {
         let (first, mut next) = page(c, key, kind, None).await.unwrap();
         let mut items = first.as_array().unwrap().clone();
         while let Some(cur) = next {
             let (more, n) = page(c, key, kind, Some(&cur)).await.unwrap();
             assert!(
-                !more.as_array().unwrap().is_empty(),
-                "empty page before the end"
+                n.is_none() || !more.as_array().unwrap().is_empty(),
+                "empty {kind} page that is not the last"
             );
             items.extend(more.as_array().unwrap().iter().cloned());
             next = n;
