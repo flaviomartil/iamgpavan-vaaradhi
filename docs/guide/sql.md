@@ -10,9 +10,18 @@ Open a table from the tree, or press **⌘P** to find one by name. The grid load
 
 - **Filter bar:** add conditions per column; they run as a `WHERE` clause on the server.
 - **Structure:** columns, types, defaults, constraints, indexes and the tables that reference this one.
-- **Row details:** press **⌘I** to open the selected row in a side panel.
+- **Row details:** press **⌘I** to open the selected row in a side panel. See [Row details](#row-details).
+- **Row count:** an unfiltered table shows the planner's estimate (`~`). Click it to count the rows exactly.
 
 ![The filter bar](/screenshots/postgres-filter.png)
+
+## Row details
+
+The side panel shows every field of the selected row. Drag its left edge to make it wider; on a table with more than 8 columns, type in **Filter fields** (⌘F) to find one. **⌥↑** and **⌥↓** move to the previous and next row.
+
+- **JSON** is indented. The header says what is inside, such as `{12 keys}` or `[40]`.
+- **Expand** (the arrows button, or double-click a long value) opens the value in a large view. JSON can be read as a **Tree** or as **Text**; search highlights keys and values and opens the branches that hold them (↵ and ⇧↵ move between hits). Each tree node can copy its path as SQL, for example `detail->'request'->>'applicationId'` in PostgreSQL or `JSON_EXTRACT(detail, '$.request.applicationId')` in MySQL. On a writable connection, edit in Text and **Apply** (⌘↵); invalid JSON is refused.
+- **Values over 10 KB** arrive cut at 10 KB. In a table tab, **Load full value** reads the whole value by primary key; it can then be viewed and edited in full. A query result says where to load it instead.
 
 ## Run queries
 
