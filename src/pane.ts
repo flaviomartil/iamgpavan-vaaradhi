@@ -45,4 +45,6 @@ export const PANES = {
   sidebar: { key: "sidebar", initial: 260, min: 180, max: 560 },
   /** Height of the query editor above its results. */
   queryEditor: { key: "queryEditor", initial: 240, min: 96, max: 1200 },
+  /** Width of the row panel on the right of a grid. */
+  inspector: { key: "inspector", initial: 340, min: 280, max: 900 },
 } satisfies Record<string, Pane>;

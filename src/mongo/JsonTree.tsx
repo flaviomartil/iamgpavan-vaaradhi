@@ -33,12 +33,12 @@ export function Value({ v }: { v: unknown }) {
   return <span>{cellText(o)}</span>;
 }
 
-function Node({ name, v, depth }: { name: string; v: unknown; depth: number }) {
+function Node({ name, v, depth, openDepth = 1 }: { name: string; v: unknown; depth: number; openDepth?: number }) {
   // JSON stored as text opens like an object; it stays text (copy gives the original string).
   const inner = jsonText(v);
   const shown = inner ?? v;
   const container = shown !== null && typeof shown === "object" && !isLeafObject(shown as Record<string, unknown>);
-  const [open, setOpen] = useState(depth < 1);
+  const [open, setOpen] = useState(depth < openDepth);
   if (!container)
     return (
       <div className="jt-row" style={{ paddingLeft: depth * 16 + 18 }} title={typeof v === "string" && v.length > 80 ? v.slice(0, 2000) : undefined}>
@@ -62,16 +62,18 @@ function Node({ name, v, depth }: { name: string; v: unknown; depth: number }) {
         )}
         <CopyButton text={() => copyText(v)} title={`Copy ${name}`} className="jt-copy" size={11} />
       </div>
-      {open && entries.map(([k, x]) => <Node key={k} name={k} v={x} depth={depth + 1} />)}
+      {open && entries.map(([k, x]) => <Node key={k} name={k} v={x} depth={depth + 1} openDepth={openDepth} />)}
     </>
   );
 }
 
-export function JsonTree({ doc }: { doc: Record<string, unknown> }) {
+/** `openDepth`: levels open on mount (1 = top level only; Infinity = everything). */
+export function JsonTree({ doc, openDepth = 1 }: { doc: Record<string, unknown> | unknown[]; openDepth?: number }) {
+  const entries = Array.isArray(doc) ? doc.map((x, i) => [String(i), x] as const) : Object.entries(doc);
   return (
     <div className="jt">
-      {Object.entries(doc).map(([k, v]) => (
-        <Node key={k} name={k} v={v} depth={0} />
+      {entries.map(([k, v]) => (
+        <Node key={k} name={k} v={v} depth={0} openDepth={openDepth} />
       ))}
     </div>
   );
