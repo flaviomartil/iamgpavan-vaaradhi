@@ -419,10 +419,15 @@ interface Props {
 }
 
 /** Selected row as a vertical form. */
-export function Inspector({ columns, row, onClose, canEdit, onEdit, engine, onLoadFull, onPrev, onNext }: Props) {
+export function Inspector({ columns: columnsProp, row, onClose, canEdit, onEdit, engine, onLoadFull, onPrev, onNext }: Props) {
+  // Callers may build `columns` afresh on every render (query results do): key on
+  // the names and types, so a re-render neither closes the sheet nor re-parses fields.
+  const colSig = columnsProp.map((c) => `${c.name}\u0000${c.type ?? ""}`).join("\u0001");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const columns = useMemo(() => columnsProp, [colSig]);
   // The sheet stays open while moving between rows of the same result.
   const [expanded, setExpanded] = useState<number | null>(null);
-  useEffect(() => setExpanded(null), [columns]);
+  useEffect(() => setExpanded(null), [colSig]);
   const [sheetDirty, setSheetDirty] = useState(false);
   const nav: Nav = { onPrev, onNext, blocked: sheetDirty ? "Apply or cancel the change first" : undefined };
   // Per-field "load full value" state, for the current row.
