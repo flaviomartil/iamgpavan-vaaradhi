@@ -40,7 +40,7 @@ describe("Export all", () => {
   });
 
   it("offers formats by data model", () => {
-    expect(exportFormats(client("postgres"))).toEqual(["csv", "json"]);
+    expect(exportFormats(client("postgres"))).toEqual(["csv", "json", "sql", "markdown"]);
     expect(exportFormats(client("mongo"))).toEqual(["json"]);
     expect(exportFormats(client("redis"))).toEqual([]);
   });
@@ -54,7 +54,7 @@ describe("Export all", () => {
     fireEvent.click(v.getByRole("button", { name: /Export all/ }));
     fireEvent.click(v.getByRole("menuitem", { name: "CSV" }));
     const [, args] = calls("export_rows")[0];
-    expect(args).toMatchObject({ sessionId: "s1", op: { op: "exportQuery", text: "select * from t" }, format: "csv", name: "q" });
+    expect(args).toMatchObject({ sessionId: "s1", op: { op: "exportQuery", text: "select * from t" }, format: "csv", name: "q", insert: null });
     expect(v.getByRole("button", { name: /Export all/ })).toHaveProperty("disabled", true);
 
     act(() => channels[0].onmessage?.({ rows: 12345, bytes: 3 << 20, truncated: false }));
@@ -65,6 +65,15 @@ describe("Export all", () => {
 
     await act(async () => finish({ path: "/Users/me/Downloads/q.csv", rows: 20000, bytes: 1, truncated: false }));
     expect(v.getByRole("status").textContent).toContain("Saved 20,000 rows to /Users/me/Downloads/q.csv");
+  });
+
+  it("SQL INSERT exports name the table, defaulting to query_result", async () => {
+    invoke.mockResolvedValue({ path: "/d/q.sql", rows: 1, bytes: 1, truncated: false });
+    const v = render(<Probe c={client("mysql")} />);
+    fireEvent.click(v.getByRole("button", { name: /Export all/ }));
+    expect(v.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["CSV", "JSON", "SQL INSERT", "Markdown"]);
+    await act(async () => fireEvent.click(v.getByRole("menuitem", { name: "SQL INSERT" })));
+    expect(calls("export_rows")[0][1]).toMatchObject({ format: "sql", insert: { engine: "mysql", table: ["query_result"] } });
   });
 
   it("clears quietly when cancelled and shows errors", async () => {

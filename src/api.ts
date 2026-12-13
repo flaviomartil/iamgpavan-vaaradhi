@@ -50,7 +50,12 @@ export interface ResultSet {
   elapsedMs: number;
 }
 
-export type ExportFormat = "csv" | "json";
+export type ExportFormat = "csv" | "json" | "sql" | "markdown";
+/** The table a SQL export's INSERT statements name, quoted by the backend for `engine`. */
+export interface InsertTarget {
+  engine: string;
+  table: string[];
+}
 
 /** Read-only export requests: every row, no 1000-row cap. */
 export type ExportOp =
@@ -171,8 +176,8 @@ export const api = {
   /** Save bytes to ~/Downloads (svg, png, csv, json, md); returns the saved path. */
   exportFile: (name: string, bytes: Uint8Array) => invoke<string>("export_file", bytes, { headers: { "x-file-name": name } }),
   /** Stream a whole result into a new file in Downloads; Touch ID first for production. */
-  exportRows: (sessionId: string, op: ExportOp, format: ExportFormat, name: string, onProgress: Channel<ExportProgress>) =>
-    invoke<Exported>("export_rows", { sessionId, op, format, name, onProgress }),
+  exportRows: (sessionId: string, op: ExportOp, format: ExportFormat, name: string, onProgress: Channel<ExportProgress>, insert?: InsertTarget) =>
+    invoke<Exported>("export_rows", { sessionId, op, format, name, insert: insert ?? null, onProgress }),
   /** Hand an import file's bytes to the backend; returns an id for `importRows`. */
   importStage: (bytes: Uint8Array) => invoke<string>("import_stage", bytes),
   /** Write a staged file into a table or collection (writable sessions only). */

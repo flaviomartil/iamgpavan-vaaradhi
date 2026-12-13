@@ -11,6 +11,7 @@ Notable changes to Vaaradhi, newest first. The format follows [Keep a Changelog]
 - **Exact row count:** an estimated total in the table footer is a button that counts the rows exactly.
 - **Follow foreign keys** (PostgreSQL, MySQL, SQLite): right-click a foreign key cell to open the referenced row in its table, or any cell to list the rows in other tables that reference this one. The target tab opens filtered to the key; an open tab with unsaved changes is left alone and a second tab opens. Foreign key cells are underlined.
 - **Hide and reorder columns** in a table tab: the **Columns** button lists every column with a checkbox and move buttons, and a column header's menu has **Hide column**. The layout is kept per table while the app runs, like column widths, and is not saved to disk. Row details still show every column; **Export all** exports every column.
+- **Export as SQL INSERT or Markdown** (PostgreSQL, MySQL, SQLite): **Export all** streams a whole table or result as `INSERT` statements of 100 rows each, with names and strings quoted for the engine, or as a Markdown table. The grid menu adds **Copy row as SQL INSERT** and **Copy all as SQL INSERT**. A query result inserts into `query_result`; rename it before running.
 
 ### Changed
 

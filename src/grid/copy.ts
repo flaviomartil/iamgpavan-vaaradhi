@@ -27,6 +27,27 @@ export function toMarkdown(columns: string[], rows: Cell[][]): string {
   return [head, rule, ...rows.map((r) => `| ${r.map(mdCell).join(" | ")} |`)].join("\n");
 }
 
+/** Rows per INSERT statement (the backend export uses the same). */
+export const INSERT_BATCH = 100;
+
+const sqlIdent = (engine: string, s: string) => (engine === "mysql" ? "`" + s.replace(/`/g, "``") + "`" : '"' + s.replace(/"/g, '""') + '"');
+const sqlLiteral = (engine: string, v: Cell) => {
+  if (v == null) return "NULL";
+  const s = v.replace(/'/g, "''");
+  // MySQL reads a backslash as an escape by default.
+  return `'${engine === "mysql" ? s.replace(/\\/g, "\\\\") : s}'`;
+};
+
+/** INSERT statements for `rows`, values as string literals, NULL bare. */
+export function toSqlInsert(engine: string, table: string[], columns: string[], rows: Cell[][]): string {
+  if (!rows.length) return "";
+  const head = `INSERT INTO ${table.map((p) => sqlIdent(engine, p)).join(".")} (${columns.map((c) => sqlIdent(engine, c)).join(", ")}) VALUES\n`;
+  const out: string[] = [];
+  for (let i = 0; i < rows.length; i += INSERT_BATCH)
+    out.push(head + rows.slice(i, i + INSERT_BATCH).map((r) => `(${r.map((v) => sqlLiteral(engine, v)).join(", ")})`).join(",\n") + ";");
+  return out.join("\n\n") + "\n";
+}
+
 export async function copyText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text);
 }

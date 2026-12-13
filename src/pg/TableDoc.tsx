@@ -381,7 +381,7 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                   x={exporter}
                   formats={exportFormats(client)}
                   label="Export table"
-                  onExport={(f) => exporter.start({ op: "exportTable", schema, table, ...filters, sort }, f, `${table}${isActive(filters) ? "-filtered" : ""}`)}
+                  onExport={(f) => exporter.start({ op: "exportTable", schema, table, ...filters, sort }, f, `${table}${isActive(filters) ? "-filtered" : ""}`, [schema, table])}
                 />
                 <button className="icon-btn" onClick={() => guard(load)} title={keys("Refresh (⌘R)")} aria-label="Refresh" disabled={loading}>
                   {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
@@ -420,6 +420,7 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                   selected={selected}
                   onSelect={setSelected}
                   exportName={`${schema}.${table}`}
+                  insertTarget={{ engine: client.engine, table: [schema, table] }}
                   widths={widths}
                   onWidths={setWidths}
                   canEdit={editable ? (r, c) => canEdit(r, real(c)) : undefined}
