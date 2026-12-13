@@ -167,4 +167,27 @@ describe("row panel", () => {
     fireEvent.keyDown(editor, { key: "ArrowUp", altKey: true });
     expect(onPrev).not.toHaveBeenCalled();
   });
+
+  it("Expand all on a huge value opens a few levels and says so", () => {
+    const huge = JSON.stringify({ a: { b: { c: { d: { deep: 1 } } } }, rows: Array.from({ length: 21_000 }, (_, i) => i) });
+    const v = render(<Inspector columns={columns} row={["1", huge, "x"]} onClose={() => {}} />);
+    fireEvent.click(v.getByLabelText("Expand detail"));
+    fireEvent.click(v.getByRole("button", { name: "Tree" }));
+    fireEvent.click(v.getByLabelText("Expand all"));
+    const dialog = v.getByRole("dialog", { name: "detail" });
+    expect(v.getByText(/Large value: opened 3 levels/)).toBeTruthy();
+    const texts = [...dialog.querySelectorAll(".jt-row")].map((r) => r.textContent);
+    expect(texts.some((t) => t?.startsWith("d"))).toBe(true); // level 4 row is listed
+    expect(texts).not.toContain("deep: 1"); // ...but not opened
+  });
+
+  it("text search draws at most 1,000 highlights and says there are more", async () => {
+    const many = JSON.stringify({ s: "ab ".repeat(1500) });
+    const v = render(<Inspector columns={columns} row={["1", many, "x"]} onClose={() => {}} />);
+    fireEvent.click(v.getByLabelText("Expand detail"));
+    fireEvent.click(v.getByRole("button", { name: "Text" }));
+    fireEvent.change(v.getByLabelText("Search in value"), { target: { value: "ab" } });
+    await waitFor(() => expect(v.getByText("1/1000+")).toBeTruthy());
+    expect(v.getByRole("dialog").querySelectorAll("mark.jt-hit")).toHaveLength(1000);
+  });
 });

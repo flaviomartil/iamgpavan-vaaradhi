@@ -46,13 +46,14 @@ interface TreeCtx {
 const Ctx = createContext<TreeCtx>({ q: "", hits: new Set() });
 const pathKey = (path: PathStep[]) => JSON.stringify(path);
 
-/** `text` with every case-insensitive occurrence of `q` wrapped in <mark class="jt-hit">. */
-export function Hl({ text, q }: { text: string; q: string }): ReactNode {
+/** `text` with each case-insensitive occurrence of `q` (the first `limit`) wrapped in <mark class="jt-hit">. */
+export function Hl({ text, q, limit = Infinity }: { text: string; q: string; limit?: number }): ReactNode {
   if (!q) return text;
   const low = text.toLowerCase();
   const out: ReactNode[] = [];
   let at = 0;
-  for (let i = low.indexOf(q); i >= 0; i = low.indexOf(q, i + q.length)) {
+  let n = 0;
+  for (let i = low.indexOf(q); i >= 0 && n < limit; i = low.indexOf(q, i + q.length), n++) {
     if (i > at) out.push(text.slice(at, i));
     out.push(
       <mark key={i} className="jt-hit">
@@ -90,8 +91,20 @@ function findHits(doc: unknown, q: string): Set<string> {
   return hits;
 }
 
+/** Children rendered per branch before a "Show more" row. */
+export const CHILD_LIMIT = 500;
+
+/** Whether a child row itself shows a hit (its key, or its value when it is a leaf). */
+function childMatches(k: PathStep, x: unknown, q: string): boolean {
+  if (String(k).toLowerCase().includes(q)) return true;
+  const shown = jsonText(x) ?? x;
+  const container = shown !== null && typeof shown === "object" && !isLeafObject(shown as Record<string, unknown>);
+  return !container && leafText(x).toLowerCase().includes(q);
+}
+
 function Node({ name, v, depth, openDepth = 1, path }: { name: string; v: unknown; depth: number; openDepth?: number; path: PathStep[] }) {
   const { q, hits, copyPath } = useContext(Ctx);
+  const [limit, setLimit] = useState(CHILD_LIMIT);
   // JSON stored as text opens like an object; it stays text (copy gives the original string).
   const inner = jsonText(v);
   const shown = inner ?? v;
@@ -137,9 +150,60 @@ function Node({ name, v, depth, openDepth = 1, path }: { name: string; v: unknow
         <CopyButton text={() => copyText(v)} title={`Copy ${name}`} className="jt-copy" size={11} />
         {pathBtn}
       </div>
-      {open && entries.map(([k, x]) => <Node key={k} name={String(k)} v={x} depth={depth + 1} openDepth={openDepth} path={[...path, k]} />)}
+      {open && <Children entries={entries} limit={limit} onMore={() => setLimit((l) => l + CHILD_LIMIT)} depth={depth + 1} openDepth={openDepth} path={path} />}
     </>
   );
+}
+
+/**
+ * The first `limit` children, then (while searching) later children that show or
+ * hold a hit, so no match is hidden behind "Show more"; then a "Show more" row.
+ */
+function Children({
+  entries,
+  limit,
+  onMore,
+  depth,
+  openDepth,
+  path,
+}: {
+  entries: (readonly [PathStep, unknown])[];
+  limit: number;
+  onMore: () => void;
+  depth: number;
+  openDepth: number;
+  path: PathStep[];
+}) {
+  const { q, hits } = useContext(Ctx);
+  const head = entries.length > limit ? entries.slice(0, limit) : entries;
+  const extra = q && entries.length > limit ? entries.slice(limit).filter(([k, x]) => hits.has(pathKey([...path, k])) || childMatches(k, x, q)).slice(0, CHILD_LIMIT) : [];
+  const rest = entries.length - limit;
+  return (
+    <>
+      {[...head, ...extra].map(([k, x]) => (
+        <Node key={k} name={String(k)} v={x} depth={depth} openDepth={openDepth} path={[...path, k]} />
+      ))}
+      {rest > 0 && (
+        <div className="jt-row jt-more" style={{ paddingLeft: depth * 16 + 18 }}>
+          <button className="btn ghost sm" onClick={onMore}>
+            Show {Math.min(CHILD_LIMIT, rest)} more ({rest} left)
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Nodes in a JSON value, counting no further than `cap`. */
+export function countNodes(doc: unknown, cap: number): number {
+  let n = 0;
+  const stack: unknown[] = [doc];
+  while (stack.length && n < cap) {
+    const v = stack.pop();
+    n++;
+    if (v !== null && typeof v === "object") for (const x of Array.isArray(v) ? v : Object.values(v)) stack.push(x);
+  }
+  return n;
 }
 
 /** `openDepth`: levels open on mount (1 = top level only; Infinity = everything). */
@@ -162,13 +226,12 @@ export function JsonTree({
   const q = search.trim().toLowerCase();
   const hits = useMemo(() => findHits(doc, q), [doc, q]);
   const ctx = useMemo(() => ({ q, hits, copyPath }), [q, hits, copyPath]);
-  const entries = Array.isArray(doc) ? doc.map((x, i) => [i, x] as const) : Object.entries(doc);
+  const entries = useMemo(() => (Array.isArray(doc) ? doc.map((x, i) => [i, x] as const) : Object.entries(doc)), [doc]);
+  const [limit, setLimit] = useState(CHILD_LIMIT);
   return (
     <Ctx.Provider value={ctx}>
       <div className="jt">
-        {entries.map(([k, v]) => (
-          <Node key={k} name={String(k)} v={v} depth={0} openDepth={openDepth} path={[k]} />
-        ))}
+        <Children entries={entries} limit={limit} onMore={() => setLimit((l) => l + CHILD_LIMIT)} depth={0} openDepth={openDepth} path={[]} />
       </div>
     </Ctx.Provider>
   );
