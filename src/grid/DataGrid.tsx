@@ -37,6 +37,8 @@ interface Props {
   onDeleteRow?: (row: number) => void;
   /** Extra classes for staged state (edited cells, deleted or new rows). */
   cellClass?: (row: number, col: number) => string | undefined;
+  /** Extra header menu items (after Fit / Reset widths). */
+  headerItems?: (col: number) => MenuItem[];
   rowClass?: (row: number) => string | undefined;
   /** Row number column text; defaults to the position in the table. */
   rowLabel?: (row: number) => string | undefined;
@@ -60,7 +62,7 @@ interface Editing {
 const ROW_H = 28;
 
 /** Virtualised, sortable, resizable grid. Renders only visible rows. */
-export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selected, onSelect, exportName = "results", cellMenu, canEdit, onEdit, onDeleteRow, cellClass, rowClass, rowLabel, onRowNumberClick, widths: shared, onWidths }: Props) {
+export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selected, onSelect, exportName = "results", cellMenu, canEdit, onEdit, onDeleteRow, cellClass, rowClass, rowLabel, onRowNumberClick, widths: shared, onWidths, headerItems }: Props) {
   const [editing, setEditing] = useState<Editing>();
   const startEdit = (row: number, col: number, initial?: string) => {
     if (!canEdit?.(row, col)) return false;
@@ -222,6 +224,7 @@ export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selecte
         setWidths(() => ({}));
       },
     },
+    ...(headerItems?.(col) ?? []),
   ];
   const numWidth = Math.max(44, String(offset + rows.length).length * 8 + 20);
   const total = numWidth + colWidths.reduce((a, b) => a + b, 0);
