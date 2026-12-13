@@ -30,6 +30,8 @@ pub struct Available {
     pub version: String,
     pub url: String,
     pub upgrade_command: &'static str,
+    /// This copy can download and open the installer itself (not a package-manager install).
+    pub can_download: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -135,6 +137,7 @@ fn newest(current: &str, body: &[u8]) -> AppResult<Option<Available>> {
             version: r.tag_name.trim_start_matches('v').to_owned(),
             url: r.html_url,
             upgrade_command: UPGRADE_COMMAND,
+            can_download: crate::update_download::can_download(),
         }))
 }
 

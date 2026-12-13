@@ -26,6 +26,8 @@ Queries run on production connections are never written to `history.enc`.
 
 Vaaradhi connects only to the databases and SSH servers you configure, and makes one optional call of its own: the update check. The first time the app opens, it asks whether to check for updates on launch. Only if you agree does it fetch the public release list from `api.github.com`, at most once a day, with the user agent `Vaaradhi` and nothing about you or your connections. Turn it off with the **Info** button at the bottom of the left rail.
 
+When you click **Download and install** on an available update, Vaaradhi downloads that release's `SHA256SUMS` and installer from GitHub (`github.com` and its release download hosts), with the same user agent and nothing about you. It does nothing else on the network.
+
 There is no telemetry, crash reporting or analytics. Queries, results, connection strings and secrets are never written to logs.
 
 For the full list of protections, see the [security model](../security/).

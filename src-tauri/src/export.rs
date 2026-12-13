@@ -49,6 +49,11 @@ fn safe_name(name: &str) -> AppResult<(String, &'static str)> {
 /// Create a new file in `dir` named `name`, adding " (2)", " (3)"… instead of overwriting.
 pub fn create(dir: &Path, name: &str) -> AppResult<(File, PathBuf)> {
     let (stem, ext) = safe_name(name)?;
+    create_unique(dir, &stem, ext)
+}
+
+/// [`create`] for a name already checked by the caller (an update installer).
+pub fn create_unique(dir: &Path, stem: &str, ext: &str) -> AppResult<(File, PathBuf)> {
     for n in 1..1000 {
         let file = if n == 1 {
             format!("{stem}.{ext}")
