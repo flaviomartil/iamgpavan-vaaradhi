@@ -332,8 +332,10 @@ fn md_line<'a>(values: impl IntoIterator<Item = Option<&'a str>>) -> String {
         line.push(' ');
         match v {
             None => line.push_str("NULL"),
+            // Backslashes first, so a value's own `\` can't cancel the `\|` added after it.
             Some(v) => line.push_str(
-                &v.replace('|', "\\|")
+                &v.replace('\\', "\\\\")
+                    .replace('|', "\\|")
                     .replace("\r\n", "<br>")
                     .replace(['\n', '\r'], "<br>"),
             ),
@@ -576,10 +578,11 @@ mod tests {
         w.columns(&names(&["id", "a|b"])).unwrap();
         w.row([Some("1"), Some("x|y\r\nz\nw")]).unwrap();
         w.row([Some("2"), None]).unwrap();
+        w.row([Some("3"), Some("a\\|b\\")]).unwrap();
         w.finish().unwrap();
         assert_eq!(
             buf.text(),
-            "| id | a\\|b |\n| --- | --- |\n| 1 | x\\|y<br>z<br>w |\n| 2 | NULL |\n"
+            "| id | a\\|b |\n| --- | --- |\n| 1 | x\\|y<br>z<br>w |\n| 2 | NULL |\n| 3 | a\\\\\\|b\\\\ |\n"
         );
         assert!(matches!(w.doc(&Json::Null), Err(AppError::Invalid(_))));
     }

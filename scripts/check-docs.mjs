@@ -105,12 +105,15 @@ for (const f of facts) {
   }
 }
 
+// Drop HTML tags until none are left (one pass would turn `<<a>b>` into `<b>`).
+const stripTags = (s) => {
+  for (let prev; prev !== s; ) [prev, s] = [s, s.replace(/<[^<>]*>/g, "")];
+  return s;
+};
+
 // GitHub's heading anchor: lower case, punctuation dropped, spaces to dashes.
 const slug = (h) =>
-  h
-    .trim()
-    .toLowerCase()
-    .replace(/<[^>]+>/g, "")
+  stripTags(h.trim().toLowerCase())
     .replace(/[^\p{L}\p{N} _-]/gu, "")
     .replace(/ /g, "-");
 

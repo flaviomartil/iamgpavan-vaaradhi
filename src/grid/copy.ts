@@ -5,7 +5,8 @@ export type Cell = string | null;
 
 const tsvCell = (v: Cell) => (v == null ? "" : v.replace(/[\t\n\r]/g, " "));
 const csvCell = (v: Cell) => (v == null ? "" : /[",\n\r]/.test(v) || /^\s|\s$/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-const mdCell = (v: Cell) => (v == null ? "NULL" : v.replace(/\|/g, "\\|").replace(/\r?\n/g, "<br>"));
+// Backslashes first, so a value's own `\` can't cancel the `\|` added after it.
+const mdCell = (v: Cell) => (v == null ? "NULL" : v.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r\n|[\r\n]/g, "<br>"));
 
 export function toTsv(columns: string[], rows: Cell[][], header = true): string {
   const lines = rows.map((r) => r.map(tsvCell).join("\t"));
