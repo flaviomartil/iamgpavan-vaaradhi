@@ -979,6 +979,20 @@ pub async fn check_update() -> AppResult<crate::update::Check> {
     crate::update::check().await
 }
 
+/// Download, verify (against the release's SHA256SUMS) and open the installer
+/// for `version`, a newer release. Only on the user's click; progress about
+/// every 200 ms.
+#[tauri::command]
+pub async fn download_update(
+    version: String,
+    on_progress: tauri::ipc::Channel<crate::update_download::DownloadProgress>,
+) -> AppResult<crate::update_download::Downloaded> {
+    crate::update_download::download(&version, move |p| {
+        let _ = on_progress.send(p);
+    })
+    .await
+}
+
 /// Which secret store and owner check this system uses, and whether the check
 /// can run (production connections are refused when it cannot).
 #[tauri::command]

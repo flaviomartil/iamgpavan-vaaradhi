@@ -65,7 +65,18 @@ export type ExportOp =
 
 export interface UpdateCheck {
   current: string;
-  available: { version: string; url: string; upgradeCommand: string } | null;
+  available: { version: string; url: string; upgradeCommand: string; /** Not a package-manager install: can download the installer. */ canDownload: boolean } | null;
+}
+
+export interface DownloadProgress {
+  bytes: number;
+  total: number;
+}
+
+export interface Downloaded {
+  path: string;
+  /** The installer (or, on Linux, its folder) was opened. */
+  opened: boolean;
 }
 
 export interface ExportProgress {
@@ -187,6 +198,8 @@ export const api = {
   /** Newest release, from GitHub. Call only when the user turned checks on or asked. */
   checkUpdate: () => invoke<UpdateCheck>("check_update"),
   openRelease: (url: string) => invoke<void>("open_release", { url }),
+  /** Download, verify (SHA256SUMS) and open the installer for a newer `version`. */
+  downloadUpdate: (version: string, onProgress: Channel<DownloadProgress>) => invoke<Downloaded>("download_update", { version, onProgress }),
   /** Whether this system can show the owner check production connections need. */
   platformInfo: () => invoke<{ os: string; authAvailable: boolean }>("platform_info"),
   listProfiles: () => invoke<Profile[]>("list_profiles"),

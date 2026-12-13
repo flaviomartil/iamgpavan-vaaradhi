@@ -10,5 +10,6 @@ Each record states one settled decision, why it was made, and what it costs. Rec
 | [0004](./0004-no-telemetry) | No telemetry | Accepted |
 | [0005](./0005-kafka-deferred) | Kafka support deferred | Accepted |
 | [0006](./0006-open-source-apache-2) | Open source under Apache-2.0 | Accepted |
+| [0007](./0007-update-download) | In-app updates download and verify the installer | Accepted |
 
 To propose a record, copy the structure of an existing one (status, context, decision, consequences) into the next number and open a pull request.

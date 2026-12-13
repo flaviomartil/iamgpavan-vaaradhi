@@ -2,6 +2,7 @@ import { ArrowUpCircle, Check, Copy, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type UpdateCheck } from "./api";
 import { launchCheck, loadUpdatePrefs, saveUpdatePrefs } from "./updates";
+import { UpdateInstall } from "./UpdateInstall";
 
 type Available = NonNullable<UpdateCheck["available"]>;
 
@@ -61,12 +62,21 @@ export function UpdateBanner() {
   return (
     <div className="update-banner" role="region" aria-label="Update available">
       <ArrowUpCircle size={14} />
-      <span>
-        Vaaradhi <b>{available.version}</b> is available. Update with <code>{available.upgradeCommand}</code>
-      </span>
-      <button className="btn ghost sm" onClick={() => void copy()} aria-label="Copy update command">
-        {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? "Copied" : "Copy"}
-      </button>
+      {available.canDownload ? (
+        <span>
+          Vaaradhi <b>{available.version}</b> is available.
+        </span>
+      ) : (
+        <>
+          <span>
+            Vaaradhi <b>{available.version}</b> is available. Update with <code>{available.upgradeCommand}</code>
+          </span>
+          <button className="btn ghost sm" onClick={() => void copy()} aria-label="Copy update command">
+            {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? "Copied" : "Copy"}
+          </button>
+        </>
+      )}
+      {available.canDownload && <UpdateInstall version={available.version} />}
       <button className="btn ghost sm" onClick={() => void api.openRelease(available.url).catch(() => {})}>
         Release notes
       </button>

@@ -3,7 +3,16 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
-vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a), Channel: class {} }));
+const channels: { onmessage?: (e: unknown) => void }[] = [];
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...a: unknown[]) => invoke(...a),
+  Channel: class {
+    onmessage?: (e: unknown) => void;
+    constructor() {
+      channels.push(this);
+    }
+  },
+}));
 
 import { UpdateBanner } from "../UpdateBanner";
 import { About } from "../About";
@@ -68,5 +77,54 @@ describe("update checks", () => {
     expect(loadUpdatePrefs().enabled).toBe(true);
     await act(async () => fireEvent.click(v.getByRole("button", { name: /Check now/ })));
     expect(v.getByRole("status").textContent).toContain("0.1.0-beta.7 is available");
+  });
+});
+
+describe("download and install", () => {
+  const downloadable = { ...release, canDownload: true };
+  const mount = async () => {
+    saveUpdatePrefs({ enabled: true, lastCheck: 0, dismissed: null });
+    let v!: ReturnType<typeof render>;
+    await act(async () => {
+      v = render(<UpdateBanner />);
+    });
+    return v;
+  };
+
+  it("downloads on click with progress, then says the installer opened", async () => {
+    let finish!: (v: unknown) => void;
+    invoke.mockImplementation((cmd: string) =>
+      cmd === "check_update" ? Promise.resolve({ current: "0.1.0-beta.6", available: downloadable }) : cmd === "download_update" ? new Promise((r) => (finish = r)) : Promise.resolve(undefined),
+    );
+    const v = await mount();
+    // A download install shows no package-manager command.
+    expect(v.container.querySelector(".update-banner code")).toBeNull();
+    expect(calls("download_update")).toBe(0);
+    fireEvent.click(v.getByRole("button", { name: /Download and install/ }));
+    expect(invoke.mock.calls.find((c) => c[0] === "download_update")![1]).toMatchObject({ version: "0.1.0-beta.7" });
+    act(() => channels[channels.length - 1].onmessage?.({ bytes: 5 << 20, total: 20 << 20 }));
+    expect(v.getByRole("status").textContent).toContain("5.0 MB of 20.0 MB");
+    await act(async () => finish({ path: "/Users/me/Downloads/Vaaradhi_0.1.0-beta.7_universal.dmg", opened: true }));
+    expect(v.getByRole("status").textContent).toContain("Verified and opened the installer");
+  });
+
+  it("shows a failed check and offers to try again", async () => {
+    invoke.mockImplementation((cmd: string) =>
+      cmd === "check_update"
+        ? Promise.resolve({ current: "0.1.0-beta.6", available: downloadable })
+        : cmd === "download_update"
+          ? Promise.reject({ code: "connection", message: "the download does not match the release checksum; it was deleted" })
+          : Promise.resolve(undefined),
+    );
+    const v = await mount();
+    await act(async () => fireEvent.click(v.getByRole("button", { name: /Download and install/ })));
+    expect(v.getByRole("status").textContent).toContain("does not match the release checksum");
+    expect(v.getByRole("button", { name: /Try again/ })).toBeTruthy();
+  });
+
+  it("package-manager installs keep the command and get no download button", async () => {
+    const v = await mount();
+    expect(v.container.querySelector(".update-banner code")?.textContent).toBe("brew upgrade --cask vaaradhi");
+    expect(v.queryByRole("button", { name: /Download and install/ })).toBeNull();
   });
 });

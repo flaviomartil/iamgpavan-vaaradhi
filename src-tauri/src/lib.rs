@@ -25,6 +25,7 @@ mod tls;
 mod trusted_hosts;
 mod tunnel;
 pub mod update;
+mod update_download;
 mod vault;
 
 use std::collections::HashMap;
@@ -107,6 +108,7 @@ pub fn run() {
             commands::import_rows,
             commands::app_version,
             commands::check_update,
+            commands::download_update,
             commands::platform_info,
             commands::open_release,
         ])

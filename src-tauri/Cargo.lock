@@ -6596,6 +6596,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1 0.11.0",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "thiserror 2.0.21",

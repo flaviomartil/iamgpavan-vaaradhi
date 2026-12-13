@@ -2,6 +2,7 @@ import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, asApiError, type UpdateCheck } from "./api";
 import { loadUpdatePrefs, saveUpdatePrefs } from "./updates";
+import { UpdateInstall } from "./UpdateInstall";
 
 /** Version, the update-check choice, and a manual "Check now". */
 export function About({ onClose }: { onClose: () => void }) {
@@ -56,10 +57,11 @@ export function About({ onClose }: { onClose: () => void }) {
         <div role="status">
           {a ? (
             <>
-              Vaaradhi <b>{a.version}</b> is available. Update with <code>{a.upgradeCommand}</code>{" "}
+              Vaaradhi <b>{a.version}</b> is available.{a.canDownload ? " " : <> Update with <code>{a.upgradeCommand}</code> </>}
               <button className="btn ghost sm" onClick={() => void api.openRelease(a.url).catch(() => {})}>
                 Release notes
               </button>
+              {a.canDownload && <UpdateInstall version={a.version} />}
             </>
           ) : (
             "You have the latest version."

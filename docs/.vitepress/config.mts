@@ -85,6 +85,7 @@ export default defineConfig({
             { text: "0004 No telemetry", link: "/decisions/0004-no-telemetry" },
             { text: "0005 Kafka deferred", link: "/decisions/0005-kafka-deferred" },
             { text: "0006 Open source under Apache-2.0", link: "/decisions/0006-open-source-apache-2" },
+            { text: "0007 In-app updates", link: "/decisions/0007-update-download" },
           ],
         },
       ],
