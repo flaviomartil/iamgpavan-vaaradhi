@@ -105,11 +105,8 @@ for (const f of facts) {
   }
 }
 
-// Drop HTML tags until none are left (one pass would turn `<<a>b>` into `<b>`).
-const stripTags = (s) => {
-  for (let prev; prev !== s; ) [prev, s] = [s, s.replace(/<[^<>]*>/g, "")];
-  return s;
-};
+// Drop HTML tags, then any `<` or `>` left over (`<<a>b>` must not leave `<b>`).
+const stripTags = (s) => s.replace(/<[^>]*>/g, "").replace(/[<>]/g, "");
 
 // GitHub's heading anchor: lower case, punctuation dropped, spaces to dashes.
 const slug = (h) =>
