@@ -222,10 +222,18 @@ export function SqlConnection({ profileId, initial, visible, makeClient, onSumma
     openDoc({ id: nextId(), db, kind: "query", title: `Query ${++queryCount.current}`, sql });
   };
 
-  const openTable = (db: string, schema: string, table: string) => {
+  /** Open a table tab, or switch to it; with `view` (a foreign key jump), show that view. */
+  const openTable = (db: string, schema: string, table: string, view?: TableState) => {
     const existing = docs.find((d) => d.kind === "table" && d.db === db && d.schema === schema && d.table === table);
-    if (existing) activate(existing.id);
-    else openDoc({ id: nextId(), db, kind: "table", schema, table });
+    if (existing && !view) return activate(existing.id);
+    // An open tab with unsaved changes keeps them: the jump opens a second tab.
+    if (existing && view && !dirty.current.has(existing.id)) {
+      // Keep the tab's page size; the jump only sets the filter.
+      const next = view;
+      setDocs((cur) => cur.map((x) => (x.id === existing.id && x.kind === "table" ? { ...x, view: { ...next, limit: x.view?.limit ?? next.limit }, rev: (x.rev ?? 0) + 1 } : x)));
+      return activate(existing.id);
+    }
+    openDoc({ id: nextId(), db, kind: "table", schema, table, view });
   };
 
   const openSingleton = (kind: "overview" | "diagram", db = focusDb) => {
@@ -475,7 +483,7 @@ export function SqlConnection({ profileId, initial, visible, makeClient, onSumma
     },
     rebind: (id: string, name: string) => void rebindDoc(id, keyFor(name)),
     newQueryOn: (name: string) => newQuery(keyFor(name)),
-    openTable: (db: string, schema: string, table: string) => openTable(db, schema, table),
+    openTable: (db: string, schema: string, table: string, view?: TableState) => openTable(db, schema, table, view),
     schemaChanged: (db: string) => refreshTree(multiDb ? [db] : []),
   });
 
@@ -644,7 +652,7 @@ export function SqlConnection({ profileId, initial, visible, makeClient, onSumma
           const client = clients[d.db];
           return (
             <DocView
-              key={d.id}
+              key={d.kind === "table" && d.rev ? `${d.id}:${d.rev}` : d.id}
               doc={d}
               client={client}
               clientRev={clientRev(client)}

@@ -5,6 +5,11 @@ import { asApiError, type ResultSet } from "../api";
 import { fetchFullValue } from "../grid/fullValue";
 import { pageTotals } from "../grid/paging";
 import { quoteIdent } from "./sql";
+import { edgesFor } from "./fkCache";
+import type { GraphEdge } from "./diagram/graph";
+import { ENGINES } from "../types";
+import { toApplied, type FilterRow } from "./filters";
+import { uid } from "../id";
 import type { MenuItem } from "../ContextMenu";
 import {
   addInsert, changeCount, dropInsert, EMPTY_STAGED, isBinaryType, looksClipped, previewSql, stageInsertValue, stageUpdate, toEdits, toggleDelete,
@@ -53,9 +58,19 @@ interface Props {
   active?: boolean;
   /** Has unsaved changes (the parent asks before closing the tab). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Open a table (foreign key navigation), optionally filtered. */
+  onOpenTable?: (schema: string, table: string, view?: TableState) => void;
 }
 
-export function TableDoc({ client, schema, table, state, onStateChange, active, onDirtyChange }: Props) {
+/** A table view filtered to rows whose `columns` equal `values`. */
+export function eqView(columns: string[], values: string[]): TableState {
+  const rows: FilterRow[] = columns.map((column, i) => ({ id: uid("f"), column, op: "eq", value: values[i], value2: "" }));
+  return { mode: "data", filter: { rows, any: false, raw: "", showRaw: false, applied: toApplied(rows, false, "") }, sort: [], limit: 200 };
+}
+
+const shortValue = (v: string) => (v.length > 24 ? `${v.slice(0, 23)}…` : v);
+
+export function TableDoc({ client, schema, table, state, onStateChange, active, onDirtyChange, onOpenTable }: Props) {
   const { confirm, dialog } = useConfirm();
   const [mode, setMode] = useState<"data" | "structure">(state?.mode ?? "data");
   // Column widths survive tab switches and remounts (memory only, like drafts).
@@ -131,6 +146,20 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
     };
   }, [client, schema, table]);
 
+  // Declared foreign keys from and to this table (engines that draw a diagram).
+  const [edges, setEdges] = useState<GraphEdge[]>([]);
+  useEffect(() => {
+    if (!onOpenTable || !ENGINES[client.engine]?.diagram) return;
+    let live = true;
+    edgesFor(client, schema).then((e) => live && setEdges(e));
+    return () => {
+      live = false;
+    };
+  }, [client, schema, onOpenTable]);
+  const outgoing = useMemo(() => edges.filter((e) => e.fromSchema === schema && e.fromTable === table), [edges, schema, table]);
+  const incoming = useMemo(() => edges.filter((e) => e.toSchema === schema && e.toTable === table), [edges, schema, table]);
+  const fkColumns = useMemo(() => new Set(outgoing.flatMap((e) => e.fromColumns)), [outgoing]);
+
   const count = changeCount(staged);
   const dirtyRef = useRef(onDirtyChange);
   dirtyRef.current = onDirtyChange;
@@ -191,7 +220,27 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
     if (p.ins != null) setStaged((s) => dropInsert(s, p.ins!));
     else if (!pkClipped(p.row!)) setStaged((s) => toggleDelete(s, p.row!));
   };
-  const cellMenu = (r: number, c: number): MenuItem[] => {
+  /** "Open the referenced row" / "rows referencing this one", from the row as saved. */
+  const fkMenu = (r: number, c: number): MenuItem[] => {
+    const p = at(r);
+    if (!onOpenTable || p.row == null || !data) return [];
+    const saved = (col: string) => {
+      const j = names.indexOf(col);
+      return j < 0 ? null : loadedCell(p.row!, j);
+    };
+    const go = (cols: string[], keyCols: string[], toSchema: string, toTable: string, label: string): MenuItem => {
+      const vals = cols.map(saved);
+      const usable = vals.every((v) => v != null && !looksClipped(v));
+      const cond = keyCols.map((k, i) => `${k} = ${vals[i] == null ? "NULL" : shortValue(vals[i]!)}`).join(" and ");
+      return { label: `${label} ${toTable} where ${cond}`, disabled: !usable, onSelect: () => onOpenTable(toSchema, toTable, eqView(keyCols, vals as string[])) };
+    };
+    const items = outgoing.filter((e) => e.fromColumns.includes(names[c])).map((e) => go(e.fromColumns, e.toColumns, e.toSchema, e.toTable, "Open"));
+    for (const e of incoming.slice(0, 12)) items.push(go(e.toColumns, e.fromColumns, e.fromSchema, e.fromTable, "Rows in"));
+    return items;
+  };
+
+  const cellMenu = (r: number, c: number): MenuItem[] => [...editMenu(r, c), ...fkMenu(r, c)];
+  const editMenu = (r: number, c: number): MenuItem[] => {
     if (!editable) return [];
     const p = at(r);
     const items: MenuItem[] = [];
@@ -370,7 +419,8 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
                   cellClass={(r, c) => {
                     const p = at(r);
                     if (p.ins != null) return names[c] in staged.inserts[p.ins] ? undefined : "default";
-                    return staged.updates[p.row!]?.[names[c]] !== undefined ? "edited" : undefined;
+                    if (staged.updates[p.row!]?.[names[c]] !== undefined) return "edited";
+                    return fkColumns.has(names[c]) ? "fk" : undefined;
                   }}
                   rowClass={(r) => {
                     const p = at(r);
