@@ -4,6 +4,8 @@ Notable changes to Vaaradhi, newest first. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
+## [0.1.0-beta.10] - 2026-12-13
+
 ### Added
 
 - **Row details panel for big values.** JSON is indented and grows to fit; **Expand** (or double-click) opens a large view with a Tree / Text toggle, expand and collapse all, Format, and a JSON check before Apply. Search finds keys and values and opens the branches that hold them; each tree node can copy its path as SQL (`detail->'request'->>'id'` in PostgreSQL, `JSON_EXTRACT` in MySQL and SQLite). Move between rows with ⌥↑ / ⌥↓ without closing the view. The panel can be resized and, on wide tables, filtered by column name.
@@ -158,7 +160,8 @@ The first beta, for macOS.
 - Redis key tree, server information and slow log; MongoDB table and tree views, an aggregation builder and schema sampling.
 - Passwords in the macOS Keychain, read-only production connections with an idle disconnect, and confirmation for destructive statements.
 
-[Unreleased]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.9...HEAD
+[Unreleased]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.10...HEAD
+[0.1.0-beta.10]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.9...v0.1.0-beta.10
 [0.1.0-beta.9]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.7...v0.1.0-beta.9
 [0.1.0-beta.7]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.6...v0.1.0-beta.7
 [0.1.0-beta.6]: https://github.com/iamgpavan/vaaradhi/compare/v0.1.0-beta.5...v0.1.0-beta.6
