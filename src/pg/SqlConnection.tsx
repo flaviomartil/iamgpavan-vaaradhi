@@ -227,8 +227,10 @@ export function SqlConnection({ profileId, initial, visible, makeClient, onSumma
     const existing = docs.find((d) => d.kind === "table" && d.db === db && d.schema === schema && d.table === table);
     if (existing && !view) return activate(existing.id);
     // An open tab with unsaved changes keeps them: the jump opens a second tab.
-    if (existing && !dirty.current.has(existing.id)) {
-      setDocs((cur) => cur.map((x) => (x.id === existing.id && x.kind === "table" ? { ...x, view, rev: (x.rev ?? 0) + 1 } : x)));
+    if (existing && view && !dirty.current.has(existing.id)) {
+      // Keep the tab's page size; the jump only sets the filter.
+      const next = view;
+      setDocs((cur) => cur.map((x) => (x.id === existing.id && x.kind === "table" ? { ...x, view: { ...next, limit: x.view?.limit ?? next.limit }, rev: (x.rev ?? 0) + 1 } : x)));
       return activate(existing.id);
     }
     openDoc({ id: nextId(), db, kind: "table", schema, table, view });
