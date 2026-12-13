@@ -1,11 +1,22 @@
 # cargo-deny policy: https://embarkstudios.github.io/cargo-deny/
 
 [graph]
-targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+# Every platform a release ships for: Linux-only crates (the secret store's
+# D-Bus stack) are checked too.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+]
 all-features = false
 
 [advisories]
 # Known vulnerabilities fail the build; unmaintained crates are reported for review.
+# Unmaintained, no fixed version, reviewed 2026-12-13 (informational, not vulnerabilities):
+# - chrono (RUSTSEC-2026-0543), via russh: timestamps only.
+# - zvariant, zvariant_derive, zbus_names (RUSTSEC-2026-0370..0372), via keyring ->
+#   secret-service 4 -> zbus 4, Linux builds only. Leaving them means moving to keyring 4.
 yanked = "deny"
 ignore = []
 
