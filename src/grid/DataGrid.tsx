@@ -123,7 +123,7 @@ export function DataGrid({ columns, rows, offset = 0, sort = [], onSort, selecte
       ? toJson(names, rows)
       : ext === "md"
       ? toMarkdown(names, rows)
-      : toSqlInsert(insertTarget!.engine, insertTarget!.table, columns.map((c) => c.name), rows);
+      : insert(rows.map((_, r) => r));
     api.exportFile(`${exportName}.${ext}`, new TextEncoder().encode(text)).then(
       (path) => onNotice(`Saved ${rows.length.toLocaleString()} rows to ${path}`),
       (e) => onNotice(asApiError(e).message, true),
