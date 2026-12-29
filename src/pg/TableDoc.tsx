@@ -76,6 +76,7 @@ const shortValue = (v: string) => (v.length > 24 ? `${v.slice(0, 23)}…` : v);
 const MAX_INCOMING = 12;
 
 interface KeyEntry {
+  key: string;
   label: string;
   meta: string;
   disabled: boolean;
@@ -124,7 +125,7 @@ export function MoreIncomingKeys({ entries, total, onClose }: { entries: KeyEntr
         </div>
         <div className="palette-list" ref={listRef}>
           {shown.map((e, i) => (
-            <button key={`${e.label}\u0000${e.meta}`} className={`palette-item ${i === cursor ? "cursor" : ""}`} disabled={e.disabled} onMouseEnter={() => setCursor(i)} onClick={() => pick(e)}>
+            <button key={e.key} className={`palette-item ${i === cursor ? "cursor" : ""}`} disabled={e.disabled} onMouseEnter={() => setCursor(i)} onClick={() => pick(e)}>
               <Table2 size={13} className="muted" />
               <span className="palette-name">{e.label}</span>
               <span className="palette-meta">{e.meta}</span>
@@ -307,7 +308,8 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
     });
     const usable = vals.every((v) => v != null && !looksClipped(v));
     const cond = keyCols.map((k, i) => `${k} = ${vals[i] == null ? "NULL" : shortValue(vals[i]!)}`).join(" and ");
-    return { label: `${verb} ${toTable} where ${cond}`, meta: keyCols.join(", "), disabled: !usable, onSelect: () => onOpenTable!(toSchema, toTable, eqView(keyCols, vals as string[])) };
+    const target = toSchema && toSchema !== schema ? `${toSchema}.${toTable}` : toTable;
+    return { key: `${toSchema}\u0000${toTable}\u0000${keyCols.join(",")}\u0000${cols.join(",")}`, label: `${verb} ${target} where ${cond}`, meta: keyCols.join(", "), disabled: !usable, onSelect: () => onOpenTable!(toSchema, toTable, eqView(keyCols, vals as string[])) };
   };
   const incomingEntry = (row: number, e: GraphEdge) => jumpTo(row, e.toColumns, e.fromColumns, e.fromSchema, e.fromTable, "Rows in");
   const moreEntries = useMemo(() => (moreIncoming == null ? [] : incoming.map((e) => incomingEntry(moreIncoming, e))), [moreIncoming, incoming, names, full]);

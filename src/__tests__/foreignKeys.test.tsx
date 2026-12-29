@@ -64,7 +64,7 @@ describe("foreign key navigation", () => {
     fireEvent.contextMenu(cell(v, 0, 1));
     expect(menu(v)).toEqual([
       ["Open users where id = 513397", false],
-      ["Rows in dv_log where verification_id = 70", false],
+      ["Rows in audit.dv_log where verification_id = 70", false],
     ]);
     fireEvent.click(v.getByRole("menuitem", { name: "Open users where id = 513397" }));
     expect(onOpenTable).toHaveBeenCalledWith("public", "users", expect.objectContaining({ mode: "data", sort: [] }));
@@ -117,6 +117,31 @@ describe("foreign key navigation", () => {
     expect(onOpenTable).toHaveBeenCalledWith("public", "child_14", expect.objectContaining({ mode: "data" }));
     expect(onOpenTable.mock.calls[0][2].filter.applied.filters).toEqual([{ column: "parent_id", op: "eq", value: "70" }]);
     expect(v.queryByRole("dialog", { name: "Referencing tables" })).toBeNull();
+  });
+
+
+  it("qualifies cross-schema referencing tables with the same name and keeps keys distinct", async () => {
+    const sameName = [
+      ...Array.from({ length: 12 }, (_, i) => ({
+        name: `fk_${i}`,
+        fromSchema: "public",
+        fromTable: `child_${String(i).padStart(2, "0")}`,
+        fromColumns: ["parent_id"],
+        toSchema: "public",
+        toTable: "document_verifications",
+        toColumns: ["id"],
+      })),
+      { name: "fk_a_orders", fromSchema: "a", fromTable: "orders", fromColumns: ["verification_id"], toSchema: "public", toTable: "document_verifications", toColumns: ["id"] },
+      { name: "fk_b_orders", fromSchema: "b", fromTable: "orders", fromColumns: ["verification_id"], toSchema: "public", toTable: "document_verifications", toColumns: ["id"] },
+    ];
+    const { v, onOpenTable } = await mount([["70", "513397", "t1", "128595", "x"]], sameName);
+    fireEvent.contextMenu(cell(v, 0, 0));
+    fireEvent.click(v.getByRole("menuitem", { name: "More… (2 more referencing tables)" }));
+    const choices = [...v.getByRole("dialog").querySelectorAll(".palette-item")].map((b) => b.textContent);
+    expect(choices[0]).toContain("a.orders where verification_id = 70");
+    expect(choices[1]).toContain("b.orders where verification_id = 70");
+    fireEvent.click(v.getByRole("dialog").querySelectorAll(".palette-item")[1] as HTMLButtonElement);
+    expect(onOpenTable).toHaveBeenCalledWith("b", "orders", expect.objectContaining({ mode: "data" }));
   });
 
   it("omits More… when every referencing table fits in the menu", async () => {
