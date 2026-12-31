@@ -149,6 +149,41 @@ describe("foreign key navigation", () => {
     fireEvent.contextMenu(cell(v, 0, 0));
     expect(v.queryByRole("menuitem", { name: /^More…/ })).toBeNull();
   });
+
+  it("closes More… on reload when fewer rows come back", async () => {
+    const many = Array.from({ length: 13 }, (_, i) => ({
+      name: `fk_${i}`,
+      fromSchema: "public",
+      fromTable: `child_${String(i).padStart(2, "0")}`,
+      fromColumns: ["parent_id"],
+      toSchema: "public",
+      toTable: "document_verifications",
+      toColumns: ["id"],
+    }));
+    const row0: (string | null)[] = ["70", "513397", "t1", "128595", "x"];
+    const row1: (string | null)[] = ["71", "513398", "t1", "128596", "y"];
+    const { v } = await mount([row0, row1], many);
+
+    fireEvent.contextMenu(cell(v, 1, 0));
+    fireEvent.click(v.getByRole("menuitem", { name: "More… (1 more referencing tables)" }));
+    expect(v.getByRole("dialog", { name: "Referencing tables" })).toBeTruthy();
+
+    invoke.mockImplementation((cmd: string, a?: { op: { op: string } }) => {
+      if (cmd !== "session_call") return Promise.resolve(undefined);
+      if (a!.op.op === "tableRows") {
+        return Promise.resolve({ columns: ["id", "user_id", "tenant", "document_id", "note"].map((name) => ({ name, type: "text" })), rows: [row0], total: 1, estimated: false, elapsedMs: 1 });
+      }
+      return Promise.resolve([]);
+    });
+
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "r", metaKey: true });
+    });
+    await act(async () => {});
+
+    expect(v.queryByRole("dialog", { name: "Referencing tables" })).toBeNull();
+    expect(v.container.querySelectorAll(".dg-row")).toHaveLength(1);
+  });
 });
 
 import { SqlConnection } from "../pg/SqlConnection";

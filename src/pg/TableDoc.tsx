@@ -184,6 +184,7 @@ export function TableDoc({ client, schema, table, state, onStateChange, active, 
     try {
       const r = await client.call<Rows>({ op: "tableRows", schema, table, ...filters, sort, limit, offset });
       setData(r);
+      setMoreIncoming(undefined);
       setColumns(r.columns);
       setFull({});
       setExact(undefined);
